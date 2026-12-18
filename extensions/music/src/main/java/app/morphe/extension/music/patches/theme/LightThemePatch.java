@@ -16,9 +16,9 @@ import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableContainer;
 import android.graphics.drawable.LayerDrawable;
@@ -36,11 +36,11 @@ import androidx.annotation.Nullable;
 
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import app.morphe.extension.music.patches.ChangeHeaderPatch;
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.Logger;
 import app.morphe.extension.shared.ResourceType;
@@ -103,18 +103,25 @@ public class LightThemePatch {
     private static boolean isWatchingActivities;
 
     /**
-     * The header logo of the app, and the ones of the Change header patch.
+     * The header logos of the app. The ones of the Change header patch come from its settings.
      */
-    private static final String[] HEADER_LOGO_NAMES = {
+    private static final String[] APP_HEADER_LOGO_NAMES = {
             "action_bar_logo_ringo2",
-            "morphe_header_dark",
-            "morphe_header_custom_dark"
+            "action_bar_logo_ringo3"
     };
 
+    /**
+     * Each header logo, and its light version.
+     */
     @Nullable
-    private static Set<Drawable.ConstantState> headerLogoStates;
+    private static Map<Bitmap, Bitmap> headerLogos;
 
-    private static final Map<Drawable.ConstantState, Drawable> lightHeaderLogos = new HashMap<>();
+    private static final Drawable NOT_HEADER_LOGO = new ColorDrawable();
+
+    /**
+     * Each drawable an image view showed, and its light header logo or {@link #NOT_HEADER_LOGO}.
+     */
+    private static final Map<Drawable, Drawable> lightHeaderLogos = new WeakHashMap<>();
 
     private static final Set<View> invertedWindows =
             Collections.newSetFromMap(new WeakHashMap<>());
@@ -321,61 +328,126 @@ public class LightThemePatch {
     private static Drawable getLightHeaderLogo(ImageView imageView, @Nullable Drawable drawable) {
         if (drawable == null) return null;
 
-        Drawable.ConstantState state = drawable.getConstantState();
-        if (state == null || !getHeaderLogoStates().contains(state)) return null;
-
-        Drawable lightLogo = lightHeaderLogos.get(state);
+        Drawable lightLogo = lightHeaderLogos.get(drawable);
         if (lightLogo == null) {
-            lightLogo = createLightHeaderLogo(imageView, drawable);
-            lightHeaderLogos.put(state, lightLogo);
+            lightLogo = NOT_HEADER_LOGO;
+            Bitmap lightBitmap = findLightHeaderLogo(drawable);
+            if (lightBitmap != null) {
+                lightLogo = new BitmapDrawable(imageView.getResources(), lightBitmap);
+                // A logo without colors looks the same in light, and would be found as a logo again.
+                lightHeaderLogos.put(lightLogo, NOT_HEADER_LOGO);
+            }
+            lightHeaderLogos.put(drawable, lightLogo);
         }
-        return lightLogo;
+        return lightLogo == NOT_HEADER_LOGO ? null : lightLogo;
     }
 
     /**
-     * Android caches the state of a drawable resource, which all drawables of the resource share.
+     * The app and this class can load one resource into separate drawable states,
+     * so a header logo is recognized by its pixels.
      */
-    private static Set<Drawable.ConstantState> getHeaderLogoStates() {
-        if (headerLogoStates == null) {
-            headerLogoStates = new HashSet<>();
-            for (String name : HEADER_LOGO_NAMES) {
-                final int id = ResourceUtils.getIdentifier(ResourceType.DRAWABLE, name);
-                if (id == 0) continue;
+    @Nullable
+    private static Bitmap findLightHeaderLogo(Drawable drawable) {
+        final int width = drawable.getIntrinsicWidth();
+        final int height = drawable.getIntrinsicHeight();
+        Bitmap bitmap = null;
+        try {
+            for (Map.Entry<Bitmap, Bitmap> logo : getHeaderLogos().entrySet()) {
+                Bitmap original = logo.getKey();
+                if (original.getWidth() != width || original.getHeight() != height) continue;
 
-                Drawable logo = Utils.getContext().getDrawable(id);
-                if (logo != null && logo.getConstantState() != null) {
-                    headerLogoStates.add(logo.getConstantState());
+                if (bitmap == null) {
+                    bitmap = drawToBitmap(drawable);
+                }
+                if (bitmap.sameAs(original)) return logo.getValue();
+            }
+            return null;
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+        }
+    }
+
+    private static Map<Bitmap, Bitmap> getHeaderLogos() {
+        if (headerLogos == null) {
+            Map<Bitmap, Bitmap> logos = new HashMap<>();
+            for (String name : APP_HEADER_LOGO_NAMES) {
+                final int id = ResourceUtils.getIdentifier(ResourceType.DRAWABLE, name);
+                if (id != 0) {
+                    addHeaderLogo(logos, Utils.getContext().getDrawable(id));
                 }
             }
+            for (ChangeHeaderPatch.HeaderLogo logo : ChangeHeaderPatch.HeaderLogo.values()) {
+                addHeaderLogo(logos, logo.getPreview());
+            }
+            headerLogos = logos;
         }
-        return headerLogoStates;
+        return headerLogos;
+    }
+
+    private static void addHeaderLogo(Map<Bitmap, Bitmap> logos, @Nullable Drawable logo) {
+        if (logo != null && logo.getIntrinsicWidth() > 0 && logo.getIntrinsicHeight() > 0) {
+            Bitmap original = drawToBitmap(logo);
+            logos.put(original, createLightHeaderLogo(original));
+        }
+    }
+
+    private static Bitmap drawToBitmap(Drawable drawable) {
+        Bitmap bitmap = Bitmap.createBitmap(
+                drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight(), Bitmap.Config.ARGB_8888);
+        Rect bounds = drawable.copyBounds();
+        drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+        drawable.draw(new Canvas(bitmap));
+        drawable.setBounds(bounds);
+        return bitmap;
     }
 
     /**
-     * The icon is the square at the start of the logo. It is inverted here, so the window inverts
-     * it back to its own colors, while the name after it is inverted to black with the window.
+     * The icon keeps its own colors, so its pixels are inverted here and the window inverts them
+     * back, while the white or gray name is inverted to black with the window. Custom logos differ
+     * in layout, so the icon is found by color: a colored pixel, or a white or gray one between
+     * colored pixels of its row, like the play symbol inside the circle.
      */
-    private static Drawable createLightHeaderLogo(ImageView imageView, Drawable logo) {
-        final int width = logo.getIntrinsicWidth();
-        final int height = logo.getIntrinsicHeight();
+    private static Bitmap createLightHeaderLogo(Bitmap original) {
+        final int width = original.getWidth();
+        final int height = original.getHeight();
 
-        Bitmap original = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Rect bounds = logo.copyBounds();
-        logo.setBounds(0, 0, width, height);
-        logo.draw(new Canvas(original));
-        logo.setBounds(bounds);
-
-        Bitmap light = original.copy(Bitmap.Config.ARGB_8888, true);
-        Canvas canvas = new Canvas(light);
-        Rect icon = new Rect(0, 0, Math.min(height, width), height);
-        canvas.clipRect(icon);
-        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+        Bitmap light = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Paint paint = new Paint();
         paint.setColorFilter(INVERT_FILTER);
-        canvas.drawBitmap(original, icon, icon, paint);
-        original.recycle();
+        new Canvas(light).drawBitmap(original, 0, 0, paint);
 
-        return new BitmapDrawable(imageView.getResources(), light);
+        int[] pixels = new int[width * height];
+        int[] invertedPixels = new int[width * height];
+        original.getPixels(pixels, 0, width, 0, 0, width, height);
+        light.getPixels(invertedPixels, 0, width, 0, 0, width, height);
+
+        for (int row = 0; row < pixels.length; row += width) {
+            int first = -1;
+            int last = -1;
+            for (int x = 0; x < width; x++) {
+                if (isColored(pixels[row + x])) {
+                    if (first < 0) first = x;
+                    last = x;
+                }
+            }
+            if (first >= 0) {
+                System.arraycopy(invertedPixels, row + first, pixels, row + first, last - first + 1);
+            }
+        }
+
+        light.setPixels(pixels, 0, width, 0, 0, width, height);
+        return light;
+    }
+
+    /**
+     * Faint pixels and gray ones, which the edges of white text blend into, are not colored.
+     */
+    private static boolean isColored(int pixel) {
+        final int red = Color.red(pixel);
+        final int green = Color.green(pixel);
+        final int blue = Color.blue(pixel);
+        return Color.alpha(pixel) >= 64
+                && Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue)) >= 48;
     }
 
     private static void setDrawableFilter(@Nullable Drawable drawable, @Nullable ColorFilter filter) {

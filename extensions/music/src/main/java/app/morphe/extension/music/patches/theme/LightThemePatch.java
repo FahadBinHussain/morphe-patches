@@ -1,0 +1,428 @@
+/*
+ * Copyright 2026 Morphe.
+ * https://github.com/MorpheApp/morphe-patches/pull/6665
+ *
+ * See the included NOTICE file for GPLv3 Section 7 terms that apply to this code.
+ */
+
+package app.morphe.extension.music.patches.theme;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableContainer;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.widget.ImageView;
+import android.widget.PopupWindow;
+import android.widget.Switch;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import app.morphe.extension.music.settings.Settings;
+import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.ResourceType;
+import app.morphe.extension.shared.ResourceUtils;
+import app.morphe.extension.shared.Utils;
+import app.morphe.extension.shared.utils.ActivityLifecycleAdapter;
+
+/**
+ * The app has no light theme, so every window is inverted with its colors kept,
+ * and photos are inverted a second time to show their own colors.
+ */
+@SuppressWarnings("unused")
+public class LightThemePatch {
+
+    /**
+     * The setting takes effect after a restart, so it is read once.
+     */
+    private static final boolean ENABLED = Settings.LIGHT_THEME.get();
+
+    /**
+     * Inverts the brightness and keeps how far each channel is from gray, so hue and saturation
+     * stay the same. Applied twice it gives the original color, so one filter serves the window
+     * and the photos in it. A hue rotation would clip bright saturated photo colors instead.
+     */
+    private static final float[] INVERT_MATRIX = {
+            1 / 3f, -2 / 3f, -2 / 3f, 0, 255,
+            -2 / 3f, 1 / 3f, -2 / 3f, 0, 255,
+            -2 / 3f, -2 / 3f, 1 / 3f, 0, 255,
+            0, 0, 0, 1, 0
+    };
+
+    private static final ColorMatrixColorFilter INVERT_FILTER = new ColorMatrixColorFilter(INVERT_MATRIX);
+
+    /**
+     * A photo under text, lightened so the text over it, which is inverted to dark, stays
+     * readable. The layer inverts it once more, which this filter undoes first.
+     */
+    private static final ColorMatrixColorFilter BACKDROP_FILTER = createBackdropFilter();
+
+    /**
+     * Lower than this, a full width image at the top is not the header of a page.
+     */
+    private static final int MIN_HEADER_HEIGHT_DP = 40;
+
+    /**
+     * The bitmaps of the photos Glide loaded. Glide hands the same bitmap to every drawable
+     * it makes for one load, and the app wraps it into drawables too.
+     */
+    private static final Set<Bitmap> photoBitmaps =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    private static final Set<Drawable> photoDrawables =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    /**
+     * The filter this class set on each drawable of a photo or switch thumb.
+     */
+    private static final Map<Drawable, ColorFilter> filteredDrawables = new WeakHashMap<>();
+
+    private static boolean isWatchingActivities;
+
+    /**
+     * The header logo of the app, and the ones of the Change header patch.
+     */
+    private static final String[] HEADER_LOGO_NAMES = {
+            "action_bar_logo_ringo2",
+            "morphe_header_dark",
+            "morphe_header_custom_dark"
+    };
+
+    @Nullable
+    private static Set<Drawable.ConstantState> headerLogoStates;
+
+    private static final Map<Drawable.ConstantState, Drawable> lightHeaderLogos = new HashMap<>();
+
+    private static final Set<View> invertedWindows =
+            Collections.newSetFromMap(new WeakHashMap<>());
+
+    private static ColorMatrixColorFilter createBackdropFilter() {
+        final float scale = 0.45f;
+        final float offset = 255 * (1 - scale);
+        ColorMatrix matrix = new ColorMatrix(new float[]{
+                scale, 0, 0, 0, offset,
+                0, scale, 0, 0, offset,
+                0, 0, scale, 0, offset,
+                0, 0, 0, 1, 0
+        });
+        matrix.postConcat(new ColorMatrix(INVERT_MATRIX));
+        return new ColorMatrixColorFilter(matrix);
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void applyLightTheme(Activity activity) {
+        if (!ENABLED || isWatchingActivities) return;
+        isWatchingActivities = true;
+
+        // Settings and other screens are activities of their own. Each is inverted when it resumes,
+        // this one included, as its window features are set by then, and it has not drawn yet.
+        activity.getApplication().registerActivityLifecycleCallbacks(new ActivityLifecycleAdapter() {
+            @Override
+            public void onActivityResumed(@NonNull Activity resumed) {
+                applyToWindow(resumed);
+            }
+        });
+    }
+
+    private static void applyToWindow(Activity activity) {
+        try {
+            if (activity.isFinishing()) return;
+
+            Window window = activity.getWindow();
+            invertWindow(window.getDecorView());
+            setLightSystemBars(window);
+        } catch (Exception ex) {
+            Logger.printException(() -> "applyLightTheme failure", ex);
+        }
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Dialogs and sheets are windows of their own, which the activity layer does not reach.
+     * The window is added but not drawn yet, so it never shows dark.
+     */
+    public static void onDialogShown(Dialog dialog) {
+        try {
+            if (!ENABLED) return;
+
+            Window window = dialog.getWindow();
+            if (window != null) {
+                invertWindow(window.getDecorView());
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "onDialogShown failure", ex);
+        }
+    }
+
+    /**
+     * Injection point.
+     */
+    public static void onPopupShown(PopupWindow popup) {
+        try {
+            if (!ENABLED) return;
+
+            View contentView = popup.getContentView();
+            if (contentView != null) {
+                invertWindow(contentView.getRootView());
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "onPopupShown failure", ex);
+        }
+    }
+
+    private static void invertWindow(View rootView) {
+        if (!invertedWindows.add(rootView)) return;
+
+        Paint paint = new Paint();
+        paint.setColorFilter(INVERT_FILTER);
+        rootView.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
+
+        final float density = rootView.getResources().getDisplayMetrics().density;
+
+        // Images are often set after the layout pass without a new one, so every frame is checked.
+        rootView.getViewTreeObserver().addOnPreDrawListener(() -> {
+            try {
+                restorePhotos(rootView, density);
+            } catch (Exception ex) {
+                Logger.printException(() -> "restorePhotos failure", ex);
+            }
+            return true;
+        });
+    }
+
+    private static void setLightSystemBars(Window window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                // The system draws the bar icons outside the inverted layer.
+                final int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(lightBars, lightBars);
+            }
+        }
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Called by Glide with the model of a request, usually its url, and the loaded image.
+     */
+    public static void onImageLoaded(Object model, Object image) {
+        try {
+            if (!ENABLED) return;
+
+            final boolean isPhoto = isPhotoModel(model);
+
+            // Glide reuses the bitmaps of released images for new ones, so a bitmap that held
+            // a photo can hold an icon later.
+            if (image instanceof Bitmap bitmap) {
+                setPhoto(photoBitmaps, bitmap, isPhoto);
+            } else if (image instanceof BitmapDrawable bitmapDrawable) {
+                setPhoto(photoBitmaps, bitmapDrawable.getBitmap(), isPhoto);
+            } else if (image instanceof Drawable drawable) {
+                setPhoto(photoDrawables, drawable, isPhoto);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "onImageLoaded failure", ex);
+        }
+    }
+
+    private static <T> void setPhoto(Set<T> photos, T image, boolean isPhoto) {
+        if (isPhoto) {
+            photos.add(image);
+        } else {
+            photos.remove(image);
+        }
+    }
+
+    /**
+     * Injection point.
+     * <p>
+     * Called when the app wraps a loaded bitmap into its own drawable.
+     */
+    public static void onImageDrawable(Drawable drawable, Bitmap bitmap) {
+        if (bitmap != null && photoBitmaps.contains(bitmap)) {
+            photoDrawables.add(drawable);
+        }
+    }
+
+    /**
+     * Everything the app loads from the network is a photo: album art, thumbnails, avatars and
+     * the covers of auto playlists. A resource id is an icon of the app, and a drawable or bitmap
+     * passed in directly is a placeholder.
+     */
+    private static boolean isPhotoModel(Object model) {
+        return model != null
+                && !(model instanceof Integer)
+                && !(model instanceof Drawable)
+                && !(model instanceof Bitmap);
+    }
+
+    private static void restorePhotos(View view, float density) {
+        if (view.getVisibility() != View.VISIBLE) return;
+
+        if (view instanceof ImageView imageView) {
+            Drawable drawable = imageView.getDrawable();
+            Drawable lightLogo = getLightHeaderLogo(imageView, drawable);
+            if (lightLogo != null) {
+                imageView.setImageDrawable(lightLogo);
+                return;
+            }
+
+            ColorFilter filter = null;
+            if (isPhoto(drawable)) {
+                filter = isBackdrop(imageView, density) ? BACKDROP_FILTER : INVERT_FILTER;
+            }
+
+            // Not ImageView.setColorFilter(), which passes the filter on to the next drawables of the
+            // view, nor a filter of the view, which would also cover the fade of HeaderFadeLayout.
+            setDrawableFilter(drawable, filter);
+        } else if (view instanceof Switch switchView) {
+            // The white thumb of a switch that is off would turn black.
+            setDrawableFilter(switchView.getThumbDrawable(), INVERT_FILTER);
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                restorePhotos(group.getChildAt(i), density);
+            }
+        }
+    }
+
+    /**
+     * @return The header logo with its icon in its own colors and its white name inverted to black,
+     *         or null if the drawable is not a header logo.
+     */
+    @Nullable
+    private static Drawable getLightHeaderLogo(ImageView imageView, @Nullable Drawable drawable) {
+        if (drawable == null) return null;
+
+        Drawable.ConstantState state = drawable.getConstantState();
+        if (state == null || !getHeaderLogoStates().contains(state)) return null;
+
+        Drawable lightLogo = lightHeaderLogos.get(state);
+        if (lightLogo == null) {
+            lightLogo = createLightHeaderLogo(imageView, drawable);
+            lightHeaderLogos.put(state, lightLogo);
+        }
+        return lightLogo;
+    }
+
+    /**
+     * Android caches the state of a drawable resource, which all drawables of the resource share.
+     */
+    private static Set<Drawable.ConstantState> getHeaderLogoStates() {
+        if (headerLogoStates == null) {
+            headerLogoStates = new HashSet<>();
+            for (String name : HEADER_LOGO_NAMES) {
+                final int id = ResourceUtils.getIdentifier(ResourceType.DRAWABLE, name);
+                if (id == 0) continue;
+
+                Drawable logo = Utils.getContext().getDrawable(id);
+                if (logo != null && logo.getConstantState() != null) {
+                    headerLogoStates.add(logo.getConstantState());
+                }
+            }
+        }
+        return headerLogoStates;
+    }
+
+    /**
+     * The icon is the square at the start of the logo. It is inverted here, so the window inverts
+     * it back to its own colors, while the name after it is inverted to black with the window.
+     */
+    private static Drawable createLightHeaderLogo(ImageView imageView, Drawable logo) {
+        final int width = logo.getIntrinsicWidth();
+        final int height = logo.getIntrinsicHeight();
+
+        Bitmap original = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Rect bounds = logo.copyBounds();
+        logo.setBounds(0, 0, width, height);
+        logo.draw(new Canvas(original));
+        logo.setBounds(bounds);
+
+        Bitmap light = original.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas canvas = new Canvas(light);
+        Rect icon = new Rect(0, 0, Math.min(height, width), height);
+        canvas.clipRect(icon);
+        canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+        Paint paint = new Paint();
+        paint.setColorFilter(INVERT_FILTER);
+        canvas.drawBitmap(original, icon, icon, paint);
+        original.recycle();
+
+        return new BitmapDrawable(imageView.getResources(), light);
+    }
+
+    private static void setDrawableFilter(@Nullable Drawable drawable, @Nullable ColorFilter filter) {
+        if (drawable != null && filteredDrawables.get(drawable) != filter) {
+            drawable.mutate().setColorFilter(filter);
+            filteredDrawables.put(drawable, filter);
+        }
+    }
+
+    private static boolean isPhoto(Drawable drawable) {
+        if (drawable instanceof DrawableContainer) {
+            drawable = drawable.getCurrent();
+        }
+        if (drawable == null) return false;
+
+        if (drawable instanceof LayerDrawable layers) {
+            // Glide fades a loaded image in over its placeholder.
+            for (int i = 0, count = layers.getNumberOfLayers(); i < count; i++) {
+                if (isPhoto(layers.getDrawable(i))) return true;
+            }
+            return false;
+        }
+
+        return photoDrawables.contains(drawable)
+                || (drawable instanceof BitmapDrawable bitmapDrawable
+                && photoBitmaps.contains(bitmapDrawable.getBitmap()));
+    }
+
+    /**
+     * A photo the app draws white text over, darkened for it, such as the header of a page or
+     * the blurred strip under the title of a speed dial tile. The text is inverted to dark,
+     * so the photo is lightened instead. The header spans the whole window from its top edge,
+     * as long as it has not scrolled away, while the player in landscape is lower.
+     */
+    private static boolean isBackdrop(ImageView imageView, float density) {
+        final int width = imageView.getWidth();
+        final int height = imageView.getHeight();
+        if (width == 0 || height == 0) return false;
+
+        if (width >= height * 3) {
+            return true;
+        }
+
+        int[] location = new int[2];
+        imageView.getLocationInWindow(location);
+        return location[1] <= 0
+                && width >= imageView.getRootView().getWidth()
+                && height >= MIN_HEADER_HEIGHT_DP * density;
+    }
+}

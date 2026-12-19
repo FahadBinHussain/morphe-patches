@@ -35,6 +35,7 @@ public class SortTopSongsPatch {
 
     private static final String BUTTON_TAG = "morphe_sort_top_songs_button";
     private static final String TOP_SONGS_TITLE = "Top songs";
+    private static boolean diagnosticShown;
 
     /**
      * Injection point. Sorts the renderers of the artist "Top songs" shelf
@@ -67,6 +68,16 @@ public class SortTopSongsPatch {
             }
             Logger.printDebug(() -> "Sort top songs: " + playCounts.size() + " of "
                     + items.size() + " shelf items show a play count");
+            if (!diagnosticShown && playCounts.size() >= 3) {
+                diagnosticShown = true;
+                android.app.Activity activity = Utils.getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(() -> Toast.makeText(activity,
+                            "Sort hook: parsed " + playCounts.size() + "/" + items.size()
+                                    + ", setting " + Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get(),
+                            Toast.LENGTH_LONG).show());
+                }
+            }
             if (playCounts.size() < 3 || playCounts.size() * 4 < items.size() * 3) {
                 return items;
             }
@@ -169,14 +180,8 @@ public class SortTopSongsPatch {
                 TextView button = makeSortButton(group.getContext(), title.getCurrentTextColor());
                 // Toolbar lays out custom children like a FrameLayout.
                 // Sit at the end, left of the search menu icon.
-                android.widget.FrameLayout.LayoutParams params =
-                        new android.widget.FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                Gravity.END | Gravity.CENTER_VERTICAL);
                 float density = group.getContext().getResources().getDisplayMetrics().density;
-                params.setMarginEnd((int) (52 * density));
-                group.addView(button, params);
+                group.addView(button, makeToolbarLayoutParams(group, (int) (52 * density)));
             }
             return;
         }
@@ -202,6 +207,59 @@ public class SortTopSongsPatch {
             }
         }
         return null;
+    }
+
+    /**
+     * The support Toolbar converts foreign LayoutParams and drops their
+     * gravity, which parks the button at the start behind the title.
+     * Build the Toolbar's own LayoutParams reflectively (its class is
+     * obfuscated in the app, so find it from an existing child) and set
+     * its gravity field, the only int field declared on it.
+     */
+    private static ViewGroup.LayoutParams makeToolbarLayoutParams(ViewGroup toolbar, int marginEnd) {
+        try {
+            for (int i = 0; i < toolbar.getChildCount(); i++) {
+                ViewGroup.LayoutParams childParams = toolbar.getChildAt(i).getLayoutParams();
+                if (childParams == null) {
+                    continue;
+                }
+                Class<?> paramsClass = childParams.getClass();
+                // Obfuscated in the app; identify it by shape instead:
+                // a MarginLayoutParams subclass declaring its own int
+                // field (the gravity), unlike framework params classes.
+                boolean hasOwnIntField = false;
+                for (Field field : paramsClass.getDeclaredFields()) {
+                    if (field.getType() == int.class && !Modifier.isStatic(field.getModifiers())) {
+                        hasOwnIntField = true;
+                    }
+                }
+                if (!hasOwnIntField
+                        || !(childParams instanceof ViewGroup.MarginLayoutParams)
+                        || paramsClass.getName().startsWith("android.")) {
+                    continue;
+                }
+                java.lang.reflect.Constructor<?> constructor = paramsClass.getConstructor(int.class, int.class);
+                ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) constructor.newInstance(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                for (Field field : paramsClass.getDeclaredFields()) {
+                    if (field.getType() == int.class && !Modifier.isStatic(field.getModifiers())) {
+                        field.setAccessible(true);
+                        field.setInt(params, Gravity.END | Gravity.CENTER_VERTICAL);
+                    }
+                }
+                params.setMarginEnd(marginEnd);
+                return params;
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "makeToolbarLayoutParams failure", ex);
+        }
+        android.widget.FrameLayout.LayoutParams fallback =
+                new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.END | Gravity.CENTER_VERTICAL);
+        fallback.setMarginEnd(marginEnd);
+        return fallback;
     }
 
     private static TextView makeSortButton(android.content.Context context, int textColor) {
@@ -244,7 +302,7 @@ public class SortTopSongsPatch {
      * checked joined with the previous short string; long strings
      * (tracking params, urls) are skipped so they cannot break the join.
      */
-    private static Long findPlayCount(Object item) {
+    static Long findPlayCount(Object item) {
         if (item == null) {
             return null;
         }
@@ -299,6 +357,13 @@ public class SortTopSongsPatch {
             }
             return;
         }
+        if (obj.getClass().isArray()) {
+            int length = java.lang.reflect.Array.getLength(obj);
+            for (int i = 0; i < length; i++) {
+                collectStrings(java.lang.reflect.Array.get(obj, i), false, depth + 1, visited, strings);
+            }
+            return;
+        }
         Class<?> clazz = obj.getClass();
         String className = clazz.getName();
         if (className.startsWith("java.") || className.startsWith("android.")
@@ -329,7 +394,7 @@ public class SortTopSongsPatch {
                         collectStrings(value, false, depth + 1, visited, strings);
                     } else if (value instanceof Iterable || value instanceof Map) {
                         listValues.add(value);
-                    } else if (!isItemRoot || isFormattedText(value)) {
+                    } else if (!isItemRoot || isFormattedText(value) || hasMapField(value)) {
                         // At the item root, only formatted text fields are
                         // followed; menu, thumbnail and navigation fields
                         // cannot hold the play count and are pruned.

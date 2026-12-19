@@ -6,6 +6,7 @@
 
 package app.morphe.extension.music.patches;
 
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -32,54 +33,68 @@ public class SortTopSongsPatch {
     private static final Pattern PLAY_COUNT_PATTERN =
             Pattern.compile("([0-9]+(?:[.,][0-9]+)?)\\s*([KMB])?\\s+plays", Pattern.CASE_INSENSITIVE);
 
-    private static final int MAX_SCAN_DEPTH = 10;
-    private static final int MAX_SCAN_OBJECTS = 30000;
+    private static final String BUTTON_TAG = "morphe_sort_top_songs_button";
+    private static final String TOP_SONGS_TITLE = "Top songs";
 
     /**
      * Injection point. Sorts the renderers of the artist "Top songs" shelf
+     * (and the full "Top songs" page, which is the same shelf renderer)
      * by the play count shown on each item, descending. Play counts are
      * abbreviated ("385K plays"), so the order is approximate and ties keep
-     * the server order (stable sort). Any other shelf, or a shelf where a
-     * play count cannot be parsed for every item, is returned unchanged.
+     * the server order (stable sort).
+     *
+     * A shelf is only sorted when at least three items show a play count
+     * and at least three quarters of its items do, so other shelves are
+     * left alone. Items without a play count (dividers, buttons) keep
+     * their relative order at the end instead of blocking the sort.
      */
     public static List<?> sortTopSongs(List<?> items, Object shelf) {
         try {
-            if (items == null || items.size() < 2) {
-                return items;
-            }
-            // The full "Top songs" page is a browse continuation whose shelf
-            // carries no title (the header is separate), so title matching
-            // cannot be required. Instead sort only shelves where every item
-            // shows a play count.
-
-            List<Object> sorted = new ArrayList<>(items);
-            Map<Object, Long> playCounts = new IdentityHashMap<>();
-            for (Object item : sorted) {
-                Long playCount = findPlayCount(item);
-                if (playCount == null) {
-                    Logger.printDebug(() -> "Sort top songs: no play count on an item, not sorting shelf of " + sorted.size());
-                    return items;
-                }
-                playCounts.put(item, playCount);
-            }
-
-            // A shelf where every item shows a play count is the Top songs
-            // list. The full page has no shelf header, so put the sort
-            // button in the page toolbar (matched by its title).
+            // The full page button must not depend on the items parsing:
+            // it is matched by the toolbar title text only.
             ensureToolbarSortButton();
 
+            if (items == null || items.size() < 3) {
+                return items;
+            }
+
+            Map<Object, Long> playCounts = new IdentityHashMap<>();
+            for (Object item : items) {
+                Long playCount = findPlayCount(item);
+                if (playCount != null) {
+                    playCounts.put(item, playCount);
+                }
+            }
+            Logger.printDebug(() -> "Sort top songs: " + playCounts.size() + " of "
+                    + items.size() + " shelf items show a play count");
+            if (playCounts.size() < 3 || playCounts.size() * 4 < items.size() * 3) {
+                return items;
+            }
             if (!Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get()) {
                 return items;
             }
-            Collections.sort(sorted, (a, b) -> Long.compare(playCounts.get(b), playCounts.get(a)));
+
+            List<Object> sorted = new ArrayList<>(items);
+            Collections.sort(sorted, (a, b) -> {
+                Long countA = playCounts.get(a);
+                Long countB = playCounts.get(b);
+                if (countA == null && countB == null) {
+                    return 0;
+                }
+                if (countA == null) {
+                    return 1;
+                }
+                if (countB == null) {
+                    return -1;
+                }
+                return Long.compare(countB, countA);
+            });
             return sorted;
         } catch (Exception ex) {
             Logger.printException(() -> "sortTopSongs failure", ex);
             return items;
         }
     }
-
-    private static final String BUTTON_TAG = "morphe_sort_top_songs_button";
 
     /**
      * Injection point. Adds a sort toggle button to the "Top songs" shelf
@@ -89,27 +104,15 @@ public class SortTopSongsPatch {
      */
     public static void onShelfHeaderBound(ViewGroup iconLinks, TextView title) {
         try {
+            ensureToolbarSortButton();
             if (iconLinks == null || title == null || title.getText() == null
-                    || !"Top songs".contentEquals(title.getText().toString().trim())) {
+                    || !TOP_SONGS_TITLE.contentEquals(title.getText().toString().trim())) {
                 return;
             }
             if (iconLinks.findViewWithTag(BUTTON_TAG) != null) {
                 return;
             }
-            TextView button = new TextView(iconLinks.getContext());
-            button.setTag(BUTTON_TAG);
-            button.setText("Sort");
-            button.setTextSize(14);
-            int pad = (int) (12 * iconLinks.getContext().getResources().getDisplayMetrics().density);
-            button.setPadding(pad, pad / 2, pad, pad / 2);
-            button.setOnClickListener(v -> {
-                boolean enabled = !Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get();
-                Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.save(enabled);
-                Toast.makeText(v.getContext(),
-                        enabled ? "Top songs sort on - reopen the page"
-                                : "Top songs sort off - reopen the page",
-                        Toast.LENGTH_SHORT).show();
-            });
+            TextView button = makeSortButton(iconLinks.getContext(), title.getCurrentTextColor());
             iconLinks.addView(button);
         } catch (Exception ex) {
             Logger.printException(() -> "onShelfHeaderBound failure", ex);
@@ -118,31 +121,26 @@ public class SortTopSongsPatch {
 
     /**
      * Adds the sort toggle button to the full "Top songs" page toolbar.
-     * The toolbar title may be set after the items load, so retry a few
-     * times. Only a toolbar titled "Top songs" gets the button, and the
-     * button is removed again if that toolbar later shows another title.
+     *
+     * The toolbar is a real support Toolbar subclass, but its title
+     * accessor cannot be reflected by name: R8 renames Toolbar.getTitle
+     * (to h() in both 9.35.54 and 9.50.51), so a getMethod("getTitle")
+     * lookup always throws. The title is a TextView child of the toolbar
+     * instead, so match on that text. The title may be set after the
+     * items load, so retry a few times, and drop the button again if the
+     * toolbar later shows another title.
      */
     private static void ensureToolbarSortButton() {
         try {
             android.app.Activity activity = Utils.getActivity();
-            if (activity == null) {
+            if (activity == null || activity.getWindow() == null) {
                 return;
             }
             View decor = activity.getWindow().getDecorView();
-            for (long delay : new long[]{0, 500, 1500}) {
+            for (long delay : new long[]{0, 400, 1200, 3000}) {
                 decor.postDelayed(() -> {
                     try {
-                        ViewGroup toolbar = findTopSongsToolbar(decor);
-                        if (toolbar == null || toolbar.findViewWithTag(BUTTON_TAG) != null) {
-                            return;
-                        }
-                        TextView button = makeSortButton(toolbar.getContext());
-                        android.widget.LinearLayout.LayoutParams params =
-                                new android.widget.LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                        params.gravity = android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL;
-                        toolbar.addView(button, params);
+                        updateToolbarSortButton(decor);
                     } catch (Exception ex) {
                         Logger.printException(() -> "ensureToolbarSortButton failure", ex);
                     }
@@ -153,26 +151,51 @@ public class SortTopSongsPatch {
         }
     }
 
-    private static ViewGroup findTopSongsToolbar(View view) {
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            if (view.getClass().getName().endsWith("Toolbar")) {
-                try {
-                    Object title = view.getClass().getMethod("getTitle").invoke(view);
-                    if (title != null && "Top songs".contentEquals(title.toString().trim())) {
-                        return group;
-                    }
-                    // Toolbar showing another page: drop a stale button.
-                    View stale = group.findViewWithTag(BUTTON_TAG);
-                    if (stale != null) {
-                        group.removeView(stale);
-                    }
-                } catch (Exception ignored) {
-                    // Not a title-bearing toolbar, keep searching.
+    private static void updateToolbarSortButton(View view) {
+        if (!(view instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup group = (ViewGroup) view;
+        if (view.getClass().getSimpleName().endsWith("Toolbar")) {
+            TextView title = findTitleTextView(group);
+            boolean isTopSongs = title != null && title.getText() != null
+                    && TOP_SONGS_TITLE.contentEquals(title.getText().toString().trim());
+            View existing = group.findViewWithTag(BUTTON_TAG);
+            if (!isTopSongs) {
+                if (existing != null) {
+                    group.removeView(existing);
+                }
+            } else if (existing == null) {
+                TextView button = makeSortButton(group.getContext(), title.getCurrentTextColor());
+                // Toolbar lays out custom children like a FrameLayout.
+                // Sit at the end, left of the search menu icon.
+                android.widget.FrameLayout.LayoutParams params =
+                        new android.widget.FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.END | Gravity.CENTER_VERTICAL);
+                float density = group.getContext().getResources().getDisplayMetrics().density;
+                params.setMarginEnd((int) (52 * density));
+                group.addView(button, params);
+            }
+            return;
+        }
+        for (int i = 0; i < group.getChildCount(); i++) {
+            updateToolbarSortButton(group.getChildAt(i));
+        }
+    }
+
+    private static TextView findTitleTextView(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof TextView && !BUTTON_TAG.equals(child.getTag())) {
+                CharSequence text = ((TextView) child).getText();
+                if (text != null && TOP_SONGS_TITLE.contentEquals(text.toString().trim())) {
+                    return (TextView) child;
                 }
             }
-            for (int i = 0; i < group.getChildCount(); i++) {
-                ViewGroup found = findTopSongsToolbar(group.getChildAt(i));
+            if (child instanceof ViewGroup) {
+                TextView found = findTitleTextView((ViewGroup) child);
                 if (found != null) {
                     return found;
                 }
@@ -181,11 +204,12 @@ public class SortTopSongsPatch {
         return null;
     }
 
-    private static TextView makeSortButton(android.content.Context context) {
+    private static TextView makeSortButton(android.content.Context context, int textColor) {
         TextView button = new TextView(context);
         button.setTag(BUTTON_TAG);
         button.setText("Sort");
         button.setTextSize(14);
+        button.setTextColor(textColor);
         int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
         button.setPadding(pad, pad / 2, pad, pad / 2);
         button.setOnClickListener(v -> {
@@ -199,85 +223,170 @@ public class SortTopSongsPatch {
         return button;
     }
 
+    /**
+     * Finds the play count text of one shelf item.
+     *
+     * The item is a musicResponsiveListItemRenderer proto. Its play count
+     * sits in a flex column, which is an extension message: item ->
+     * flex/fixed column list -> column extension holder -> extension map
+     * -> column -> formatted text -> runs list -> run -> text string.
+     * That string is nine levels down, so a breadth-first scan of the
+     * whole item (menu, thumbnail and navigation subtrees included)
+     * exhausts any sane object budget on shallower nodes before ever
+     * reaching it.
+     *
+     * Instead walk depth-first, but only into the subtrees that can hold
+     * the count: the item's list fields (the columns) and its formatted
+     * text fields. Inside those, check an object's own strings before
+     * descending, then list/map fields, then the rest, so a run's text
+     * is seen before its navigation endpoint. Play count text may be
+     * split across runs ("31M" + " plays"), so short strings are also
+     * checked joined with the previous short string; long strings
+     * (tracking params, urls) are skipped so they cannot break the join.
+     */
     private static Long findPlayCount(Object item) {
-        // Breadth-first with early exit: the item proto graph is huge
-        // (menu, navigation endpoints, thumbnails) and a depth-first scan
-        // that collects every string first burns its object budget in the
-        // menu subtree before ever reaching the flex columns that hold the
-        // play count text. BFS reaches the shallow text runs first, and
-        // list fields (flex/fixed columns) are queued before other fields.
-        // Play count text may be split across runs ("31M" + " plays"), so
-        // each string is also checked joined with the previous one.
-        java.util.ArrayDeque<Object[]> queue = new java.util.ArrayDeque<>();
+        if (item == null) {
+            return null;
+        }
+        List<String> strings = new ArrayList<>();
         Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        queue.add(new Object[]{item, 0});
-        String previous = "";
-        while (!queue.isEmpty() && visited.size() <= MAX_SCAN_OBJECTS) {
-            Object[] entry = queue.poll();
-            Object obj = entry[0];
-            int depth = (Integer) entry[1];
-            if (obj == null || depth > MAX_SCAN_DEPTH) {
-                continue;
+        collectStrings(item, true, 0, visited, strings);
+        String previous = null;
+        for (String text : strings) {
+            Matcher matcher = PLAY_COUNT_PATTERN.matcher(text);
+            if (matcher.find()) {
+                return parsePlayCount(matcher.group(1), matcher.group(2));
             }
-            if (obj instanceof String) {
-                String text = (String) obj;
-                Matcher matcher = PLAY_COUNT_PATTERN.matcher(previous + " " + text);
+            if (previous != null) {
+                matcher = PLAY_COUNT_PATTERN.matcher(previous + text);
                 if (matcher.find()) {
                     return parsePlayCount(matcher.group(1), matcher.group(2));
                 }
-                previous = text;
-                continue;
             }
-            if (!visited.add(obj)) {
-                continue;
-            }
-            if (obj instanceof Iterable) {
-                for (Object element : (Iterable<?>) obj) {
-                    queue.add(new Object[]{element, depth + 1});
-                }
-                continue;
-            }
-            if (obj instanceof Map) {
-                for (Object value : ((Map<?, ?>) obj).values()) {
-                    queue.add(new Object[]{value, depth + 1});
-                }
-                continue;
-            }
-            Class<?> clazz = obj.getClass();
-            String className = clazz.getName();
-            if (className.startsWith("java.") || className.startsWith("android.")
-                    || className.startsWith("androidx.") || clazz.isArray() || clazz.isEnum()) {
-                continue;
-            }
-            List<Object> listValues = new ArrayList<>();
-            List<Object> otherValues = new ArrayList<>();
-            for (Class<?> current = clazz; current != null && current != Object.class;
-                 current = current.getSuperclass()) {
-                for (Field field : current.getDeclaredFields()) {
-                    if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
-                        continue;
-                    }
-                    try {
-                        field.setAccessible(true);
-                        Object value = field.get(obj);
-                        if (value instanceof Iterable) {
-                            listValues.add(value);
-                        } else if (value != null) {
-                            otherValues.add(value);
-                        }
-                    } catch (Exception ignored) {
-                        // Inaccessible field, skip it.
-                    }
-                }
-            }
-            for (Object value : listValues) {
-                queue.add(new Object[]{value, depth + 1});
-            }
-            for (Object value : otherValues) {
-                queue.add(new Object[]{value, depth + 1});
-            }
+            previous = text;
         }
         return null;
+    }
+
+    private static final int MAX_SCAN_DEPTH = 14;
+    private static final int MAX_SCAN_OBJECTS = 20000;
+    private static final int MAX_TEXT_LENGTH = 64;
+
+    private static void collectStrings(Object obj, boolean isItemRoot, int depth,
+                                       Set<Object> visited, List<String> strings) {
+        if (obj == null || depth > MAX_SCAN_DEPTH || visited.size() > MAX_SCAN_OBJECTS) {
+            return;
+        }
+        if (obj instanceof String) {
+            String text = (String) obj;
+            if (text.length() <= MAX_TEXT_LENGTH) {
+                strings.add(text);
+            }
+            return;
+        }
+        if (!visited.add(obj)) {
+            return;
+        }
+        if (obj instanceof Iterable) {
+            for (Object element : (Iterable<?>) obj) {
+                collectStrings(element, false, depth + 1, visited, strings);
+            }
+            return;
+        }
+        if (obj instanceof Map) {
+            for (Object value : ((Map<?, ?>) obj).values()) {
+                collectStrings(value, false, depth + 1, visited, strings);
+            }
+            return;
+        }
+        Class<?> clazz = obj.getClass();
+        String className = clazz.getName();
+        if (className.startsWith("java.") || className.startsWith("android.")
+                || className.startsWith("androidx.") || clazz.isArray() || clazz.isEnum()) {
+            return;
+        }
+
+        List<Object> listValues = new ArrayList<>();
+        List<Object> otherValues = new ArrayList<>();
+        boolean hasOwnString = false;
+        for (Class<?> current = clazz; current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(obj);
+                    if (value == null) {
+                        continue;
+                    }
+                    if (value instanceof String) {
+                        // Own strings first, before any subtree.
+                        if (!((String) value).isEmpty()) {
+                            hasOwnString = true;
+                        }
+                        collectStrings(value, false, depth + 1, visited, strings);
+                    } else if (value instanceof Iterable || value instanceof Map) {
+                        listValues.add(value);
+                    } else if (!isItemRoot || isFormattedText(value)) {
+                        // At the item root, only formatted text fields are
+                        // followed; menu, thumbnail and navigation fields
+                        // cannot hold the play count and are pruned.
+                        otherValues.add(value);
+                    }
+                } catch (Exception ignored) {
+                    // Inaccessible field, skip it.
+                }
+            }
+        }
+        for (Object value : listValues) {
+            collectStrings(value, false, depth + 1, visited, strings);
+        }
+        for (Object value : otherValues) {
+            // An object that already carries its own text (a text run)
+            // keeps its navigation endpoint in the extension map; those
+            // strings would only break split-run joins, so skip it.
+            if (hasOwnString && hasMapField(value)) {
+                continue;
+            }
+            collectStrings(value, false, depth + 1, visited, strings);
+        }
+    }
+
+    private static boolean hasMapField(Object value) {
+        for (Class<?> current = value.getClass(); current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers())
+                        && Map.class.isAssignableFrom(field.getType())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A formatted text proto holds a runs list and a simple text string.
+     */
+    private static boolean isFormattedText(Object value) {
+        boolean hasList = false;
+        boolean hasString = false;
+        for (Class<?> current = value.getClass(); current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                if (Iterable.class.isAssignableFrom(field.getType())) {
+                    hasList = true;
+                } else if (field.getType() == String.class) {
+                    hasString = true;
+                }
+            }
+        }
+        return hasList && hasString;
     }
 
     private static Long parsePlayCount(String number, String suffix) {

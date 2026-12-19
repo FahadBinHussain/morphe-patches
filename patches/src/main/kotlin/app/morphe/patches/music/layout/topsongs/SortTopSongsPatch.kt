@@ -27,7 +27,7 @@ private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/SortTop
 
 val sortTopSongsPatch = patch(
     name = "Sort top songs by play count",
-    description = "Adds an option to sort the artist page \"Top songs\" shelf by play count, descending."
+    description = "Adds an option to sort the artist page \"Top songs\" shelf and the full \"Top songs\" page by play count, descending, with a sort button in the shelf header and page toolbar."
 ) {
     dependsOn(
         sharedExtensionPatch,

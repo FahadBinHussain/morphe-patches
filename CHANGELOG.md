@@ -1,3 +1,14 @@
+## [2.9.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.5...v2.9.0) (2026-12-19)
+
+### ✨ New Features
+
+* **YouTube Music:** download recap as video ([afd6a88](https://github.com/FahadBinHussain/morphe-patches/commit/afd6a88e7215f18f65a1768e7af867c1df23e898))
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** capture recap fragment at entry to avoid p0 VerifyError ([1d415b4](https://github.com/FahadBinHussain/morphe-patches/commit/1d415b48c2cedc4d02e330ae1c9be40fc1d2c69f))
+* **YouTube Music:** wrap recap return opcode in instruction filter ([d8ed333](https://github.com/FahadBinHussain/morphe-patches/commit/d8ed333d922de5118e96f04efb503aa26c7d32cc))
+
 ## [2.8.5](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.4...v2.8.5) (2026-12-19)
 
 ### 🐛 Bug Fixes

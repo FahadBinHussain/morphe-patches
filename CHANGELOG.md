@@ -1,3 +1,9 @@
+## [2.8.5](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.4...v2.8.5) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** hook iuf.hd at entry to avoid p0 VerifyError ([f572451](https://github.com/FahadBinHussain/morphe-patches/commit/f57245125ddb213ecdf3f94373904dc86beb3b78))
+
 ## [2.8.4](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.3...v2.8.4) (2026-12-19)
 
 ### 🐛 Bug Fixes

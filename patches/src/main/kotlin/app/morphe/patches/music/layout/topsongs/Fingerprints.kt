@@ -44,3 +44,30 @@ internal object ShelfHeaderBindFingerprint : Fingerprint(
         string("isStickyHeader")
     )
 )
+
+/**
+ * Constructor of the detail page toolbar presenter (`detail_page_toolbar`,
+ * `title_place_holder`, `detail_page_app_bar`), verified in YTM 9.35.54 (`iuf.<init>`).
+ */
+internal object DetailPageToolbarConstructorFingerprint : Fingerprint(
+    name = "<init>",
+    returnType = "V",
+    filters = listOf(
+        resourceLiteral(ResourceType.ID, "detail_page_toolbar"),
+        resourceLiteral(ResourceType.ID, "title_place_holder"),
+        resourceLiteral(ResourceType.ID, "detail_page_app_bar"),
+    )
+)
+
+/**
+ * Binds the detail page toolbar title (`title_place_holder.setText(...)`).
+ * Verified in YTM 9.35.54 (`iuf.hd`).
+ */
+internal object DetailPageToolbarBindFingerprint : Fingerprint(
+    classFingerprint = DetailPageToolbarConstructorFingerprint,
+    returnType = "V",
+    parameters = listOf("L", "Ljava/lang/Object;"),
+    filters = listOf(
+        methodCall("Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V"),
+    )
+)

@@ -80,5 +80,30 @@ val sortTopSongsPatch = patch(
                 )
             }
         }
+
+        // Hook the detail page toolbar presenter (iuf.<init> / iuf.hd in 9.35.54).
+        // The full "Top songs" page toolbar is TouchPassThroughToolbar containing
+        // RelativeLayout -> (title_place_holder, menu_layout -> [search icon]).
+        val detailFields = DetailPageToolbarConstructorFingerprint.method.instructions
+            .filter { it.opcode == Opcode.IPUT_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .distinctBy { it.name }
+        val detailToolbarField = detailFields.first {
+            it.type.endsWith("/Toolbar;") || it.type == "Landroid/view/View;"
+        }
+        val detailTitleField = detailFields.first { it.type == "Landroid/widget/TextView;" }
+
+        DetailPageToolbarBindFingerprint.method.apply {
+            findInstructionIndicesReversedOrThrow(opcode(Opcode.RETURN_VOID)).forEach { index ->
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    """
+                        iget-object v0, p0, ${detailToolbarField.definingClass}->${detailToolbarField.name}:${detailToolbarField.type}
+                        iget-object v1, p0, ${detailTitleField.definingClass}->${detailTitleField.name}:${detailTitleField.type}
+                        invoke-static { v0, v1 }, $EXTENSION_CLASS->onDetailToolbarBound(Landroid/view/View;Landroid/widget/TextView;)V
+                    """
+                )
+            }
+        }
     }
 }

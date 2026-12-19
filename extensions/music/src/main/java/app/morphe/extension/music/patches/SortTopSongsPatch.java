@@ -6,9 +6,11 @@
 
 package app.morphe.extension.music.patches;
 
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -66,15 +68,20 @@ public class SortTopSongsPatch {
                     playCounts.put(item, playCount);
                 }
             }
-            Logger.printDebug(() -> "Sort top songs: " + playCounts.size() + " of "
-                    + items.size() + " shelf items show a play count");
-            if (!diagnosticShown && playCounts.size() >= 3) {
+            Log.i("SortTopSongs", "sortTopSongs: parsed " + playCounts.size() + "/"
+                    + items.size() + " setting=" + Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get()
+                    + (items.isEmpty() ? "" : " firstClass=" + items.get(0).getClass().getName()));
+            if (!diagnosticShown && items.size() >= 3) {
                 diagnosticShown = true;
                 android.app.Activity activity = Utils.getActivity();
                 if (activity != null) {
+                    final int parsedCount = playCounts.size();
+                    final int totalCount = items.size();
+                    final String firstCls = items.get(0).getClass().getSimpleName();
                     activity.runOnUiThread(() -> Toast.makeText(activity,
-                            "Sort hook: parsed " + playCounts.size() + "/" + items.size()
-                                    + ", setting " + Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get(),
+                            "Sort hook: parsed " + parsedCount + "/" + totalCount
+                                    + " (" + firstCls + "), setting "
+                                    + Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get(),
                             Toast.LENGTH_LONG).show());
                 }
             }
@@ -113,6 +120,61 @@ public class SortTopSongsPatch {
      * each bind and dedupes by tag. Tapping flips the setting; the list
      * re-sorts when the page is reopened.
      */
+    /**
+     * Injection point. Called at the end of the detail page toolbar presenter
+     * bind (`iuf.hd` in YTM 9.35.54). Places the Sort button at index 0 inside
+     * `menu_layout` (horizontal LinearLayout, left of the search icon).
+     */
+    public static void onDetailToolbarBound(View toolbarView, TextView title) {
+        try {
+            if (!(toolbarView instanceof ViewGroup)) {
+                return;
+            }
+            ViewGroup toolbar = (ViewGroup) toolbarView;
+            String titleText = (title != null && title.getText() != null)
+                    ? title.getText().toString().trim() : "";
+            boolean isTopSongs = TOP_SONGS_TITLE.contentEquals(titleText);
+            Log.i("SortTopSongs", "onDetailToolbarBound: title=\"" + titleText + "\" isTopSongs=" + isTopSongs);
+
+            ViewGroup target = null;
+            int menuLayoutId = toolbar.getResources().getIdentifier(
+                    "menu_layout", "id", toolbar.getContext().getPackageName());
+            if (menuLayoutId != 0) {
+                View found = toolbar.findViewById(menuLayoutId);
+                if (found instanceof ViewGroup) {
+                    target = (ViewGroup) found;
+                }
+            }
+            View existing = toolbar.findViewWithTag(BUTTON_TAG);
+            if (!isTopSongs) {
+                if (existing != null && existing.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) existing.getParent()).removeView(existing);
+                }
+                return;
+            }
+            if (existing != null) {
+                return;
+            }
+            int color = (title != null) ? title.getCurrentTextColor() : 0xFFFFFFFF;
+            TextView button = makeSortButton(toolbar.getContext(), color);
+            if (target instanceof LinearLayout) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.CENTER_VERTICAL;
+                target.addView(button, 0, lp);
+                Log.i("SortTopSongs", "onDetailToolbarBound: added Sort button to menu_layout");
+            } else {
+                float density = toolbar.getContext().getResources().getDisplayMetrics().density;
+                toolbar.addView(button, makeToolbarLayoutParams(toolbar, (int) (52 * density)));
+                Log.i("SortTopSongs", "onDetailToolbarBound: added Sort button to toolbar (fallback)");
+            }
+        } catch (Exception ex) {
+            Log.e("SortTopSongs", "onDetailToolbarBound failure", ex);
+            Logger.printException(() -> "onDetailToolbarBound failure", ex);
+        }
+    }
+
     public static void onShelfHeaderBound(ViewGroup iconLinks, TextView title) {
         try {
             ensureToolbarSortButton();
@@ -326,7 +388,7 @@ public class SortTopSongsPatch {
         return null;
     }
 
-    private static final int MAX_SCAN_DEPTH = 14;
+    private static final int MAX_SCAN_DEPTH = 20;
     private static final int MAX_SCAN_OBJECTS = 20000;
     private static final int MAX_TEXT_LENGTH = 64;
 

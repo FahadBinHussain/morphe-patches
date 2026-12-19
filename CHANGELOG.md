@@ -1,3 +1,9 @@
+## [2.7.3](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.2...v2.7.3) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** find play count with breadth-first scan ([0efba26](https://github.com/FahadBinHussain/morphe-patches/commit/0efba260b82a74a965da5053cbb5f185d3bc0496))
+
 ## [2.7.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.1...v2.7.2) (2026-12-19)
 
 ### 🐛 Bug Fixes

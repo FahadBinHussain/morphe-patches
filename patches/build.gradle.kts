@@ -27,7 +27,7 @@ group = "app.morphe"
 patches {
     about {
         // Pull request builds pass -PpatchesName to tell test builds apart from releases.
-        name = providers.gradleProperty("patchesName").getOrElse("Fahad Patches")
+        name = providers.gradleProperty("patchesName").getOrElse("Morphe Patches")
         description = "Patches for Morphe"
         source = "git@github.com:FahadBinHussain/morphe-patches.git"
         author = "FahadBinHussain"

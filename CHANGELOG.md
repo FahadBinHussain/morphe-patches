@@ -1,3 +1,9 @@
+## [2.8.3](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.2...v2.8.3) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** hook detail page toolbar (menu_layout) and log sort diagnostics ([17d8d55](https://github.com/FahadBinHussain/morphe-patches/commit/17d8d550e76fe94cb474ae2df921ce270b4712f4))
+
 ## [2.8.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.1...v2.8.2) (2026-12-19)
 
 ### 🐛 Bug Fixes

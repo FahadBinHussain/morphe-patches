@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-19T06:43:08",
-  "description": "## [2.8.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.0...v2.8.1) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **YouTube Music:** sort top songs full page and show toolbar sort button ([2fde0a7](https://github.com/FahadBinHussain/morphe-patches/commit/2fde0a7f867ab9a4336761bbadafe2acc62a85c1))",
-  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.8.1/patches-2.8.1.mpp",
+  "created_at": "2026-12-19T07:35:34",
+  "description": "## [2.8.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.1...v2.8.2) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **YouTube Music:** sort button toolbar gravity and play count scan ([b35e6e2](https://github.com/FahadBinHussain/morphe-patches/commit/b35e6e298b43018233999b042ff3df006cd0ed48))",
+  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.8.2/patches-2.8.2.mpp",
   "signature_download_url": "",
-  "version": "2.8.1",
+  "version": "2.8.2",
   "public_key": "2KXfmC8E7lGbtrQfWRVC5W2zxuk/IxqvkAUp3KATZns="
 }

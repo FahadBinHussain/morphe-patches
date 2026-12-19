@@ -1,3 +1,9 @@
+## [2.8.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.1...v2.8.2) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** sort button toolbar gravity and play count scan ([b35e6e2](https://github.com/FahadBinHussain/morphe-patches/commit/b35e6e298b43018233999b042ff3df006cd0ed48))
+
 ## [2.8.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.0...v2.8.1) (2026-12-19)
 
 ### 🐛 Bug Fixes

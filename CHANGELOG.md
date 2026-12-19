@@ -1,3 +1,9 @@
+## [2.8.4](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.3...v2.8.4) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** match iuf detail toolbar constructor instead of iru ([4a1c7ed](https://github.com/FahadBinHussain/morphe-patches/commit/4a1c7ed00a89ada9138842f78b77aa947d62aee0))
+
 ## [2.8.3](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.2...v2.8.3) (2026-12-19)
 
 ### 🐛 Bug Fixes

@@ -6,6 +6,7 @@
 
 package app.morphe.patches.music.layout.recap
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
@@ -40,22 +41,23 @@ val downloadRecapVideoPatch = patch(
         )
 
         // The recap check returns true only on the listening-review page.
-        // Pass the result (and the fragment, when the method is not static)
-        // through the extension, which shows the capture button on true.
+        // Capture the fragment at entry (p0 may be overwritten before the
+        // return, which would VerifyError), then pass only the boolean
+        // result through the extension at each return; it shows the
+        // capture button on true.
         RecapPageFingerprint.method.apply {
-            val isStatic = AccessFlags.STATIC.isSet(accessFlags)
+            if (!AccessFlags.STATIC.isSet(accessFlags)) {
+                addInstructions(
+                    0,
+                    "invoke-static { p0 }, $EXTENSION_CLASS->onRecapFragment(Ljava/lang/Object;)V"
+                )
+            }
             findInstructionIndicesReversedOrThrow(Opcode.RETURN).forEach { index ->
                 val register = getInstruction<OneRegisterInstruction>(index).registerA
-                val call = if (isStatic) {
-                    "invoke-static { v$register }, $EXTENSION_CLASS->onRecapPage(Z)Z"
-                } else {
-                    "invoke-static { v$register, p0 }, " +
-                        "$EXTENSION_CLASS->onRecapPage(ZLjava/lang/Object;)Z"
-                }
                 addInstructionsAtControlFlowLabel(
                     index,
                     """
-                        $call
+                        invoke-static { v$register }, $EXTENSION_CLASS->onRecapPage(Z)Z
                         move-result v$register
                     """
                 )

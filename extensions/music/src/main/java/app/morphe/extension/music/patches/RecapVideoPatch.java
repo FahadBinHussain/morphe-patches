@@ -89,8 +89,20 @@ public class RecapVideoPatch {
     private static int detachedChecks;
 
     /**
-     * Injection point for a static recap check. Returns the value
-     * unchanged; shows the capture button when it is true.
+     * Injection point at the recap check entry. Captures the fragment
+     * here because the compiler may overwrite p0 before the return,
+     * where the boolean result is read.
+     */
+    public static void onRecapFragment(Object fragment) {
+        if (fragment != null) {
+            fragmentRef = new WeakReference<>(fragment);
+        }
+    }
+
+    /**
+     * Injection point at the recap check return. Returns the value
+     * unchanged; shows the capture button when it is true, using the
+     * fragment captured at entry (if any).
      */
     public static boolean onRecapPage(boolean isRecapPage) {
         return onRecapPage(isRecapPage, null);

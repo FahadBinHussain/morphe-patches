@@ -88,9 +88,8 @@ val sortTopSongsPatch = patch(
             .filter { it.opcode == Opcode.IPUT_OBJECT }
             .map { (it as ReferenceInstruction).reference as FieldReference }
             .distinctBy { it.name }
-        val detailToolbarField = detailFields.first {
-            it.type.endsWith("/Toolbar;") || it.type == "Landroid/view/View;"
-        }
+        val detailToolbarField = detailFields.firstOrNull { it.type.endsWith("/Toolbar;") }
+            ?: detailFields.first { it.type == "Landroid/view/View;" }
         val detailTitleField = detailFields.first { it.type == "Landroid/widget/TextView;" }
 
         DetailPageToolbarBindFingerprint.method.apply {

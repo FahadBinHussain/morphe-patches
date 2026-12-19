@@ -52,10 +52,12 @@ internal object ShelfHeaderBindFingerprint : Fingerprint(
 internal object DetailPageToolbarConstructorFingerprint : Fingerprint(
     name = "<init>",
     returnType = "V",
+    parameters = listOf("L", "Landroid/view/View;"),
     filters = listOf(
         resourceLiteral(ResourceType.ID, "detail_page_toolbar"),
         resourceLiteral(ResourceType.ID, "title_place_holder"),
         resourceLiteral(ResourceType.ID, "detail_page_app_bar"),
+        resourceLiteral(ResourceType.ID, "action_search"),
     )
 )
 

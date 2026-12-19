@@ -1,3 +1,11 @@
+## [2.7.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.1...v2.7.2) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* keep upstream bundle name Morphe Patches ([fe2aaec](https://github.com/FahadBinHussain/morphe-patches/commit/fe2aaec315bf9f7988ce316e1f3082e03c0a3e08))
+* **YouTube Music:** import instructions extension for shelf header fields ([47b5394](https://github.com/FahadBinHussain/morphe-patches/commit/47b5394e0cfa364a64c1a753ede82827dab1af63))
+* **YouTube Music:** sort top songs without shelf title, add header sort button ([782657d](https://github.com/FahadBinHussain/morphe-patches/commit/782657d4af93eb48383609b2fb5b13fdb4857770))
+
 ## [2.7.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.0...v2.7.1) (2026-12-19)
 
 ### 🐛 Bug Fixes

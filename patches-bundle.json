@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-19T04:03:57",
-  "description": "## [2.7.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.0...v2.7.1) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* sign releases with own key and set bundle name and icon ([31c15a0](https://github.com/FahadBinHussain/morphe-patches/commit/31c15a0c0920ac25e772f38e5bd67cf46d7b13d9))",
-  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.7.1/patches-2.7.1.mpp",
+  "created_at": "2026-12-19T04:33:39",
+  "description": "## [2.7.2](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.1...v2.7.2) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* keep upstream bundle name Morphe Patches ([fe2aaec](https://github.com/FahadBinHussain/morphe-patches/commit/fe2aaec315bf9f7988ce316e1f3082e03c0a3e08))\n* **YouTube Music:** import instructions extension for shelf header fields ([47b5394](https://github.com/FahadBinHussain/morphe-patches/commit/47b5394e0cfa364a64c1a753ede82827dab1af63))\n* **YouTube Music:** sort top songs without shelf title, add header sort button ([782657d](https://github.com/FahadBinHussain/morphe-patches/commit/782657d4af93eb48383609b2fb5b13fdb4857770))",
+  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.7.2/patches-2.7.2.mpp",
   "signature_download_url": "",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "public_key": "2KXfmC8E7lGbtrQfWRVC5W2zxuk/IxqvkAUp3KATZns="
 }

@@ -1,3 +1,10 @@
+## [2.7.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.6.0...v2.7.0) (2026-12-19)
+
+### ✨ New Features
+
+* **YouTube Music:** sort artist top songs by play count ([80d396c](https://github.com/FahadBinHussain/morphe-patches/commit/80d396cd6db032e359a73fb0da49fb10176ba5e4))
+* **YouTube Music:** sort artist top songs by play count ([704ebfe](https://github.com/FahadBinHussain/morphe-patches/commit/704ebfeb9f1e5a7149ff25d4c8de53a8fec102a0))
+
 ## [2.6.0](https://github.com/MorpheApp/morphe-patches/compare/v2.5.0...v2.6.0) (2026-12-14)
 
 ### ✨ New Features

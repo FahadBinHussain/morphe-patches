@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 
 import app.morphe.extension.music.settings.Settings;
 import app.morphe.extension.shared.Logger;
+import app.morphe.extension.shared.Utils;
 
 @SuppressWarnings("unused")
 public class SortTopSongsPatch {
@@ -43,7 +44,7 @@ public class SortTopSongsPatch {
      */
     public static List<?> sortTopSongs(List<?> items, Object shelf) {
         try {
-            if (!Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get() || items == null || items.size() < 2) {
+            if (items == null || items.size() < 2) {
                 return items;
             }
             // The full "Top songs" page is a browse continuation whose shelf
@@ -62,6 +63,14 @@ public class SortTopSongsPatch {
                 playCounts.put(item, playCount);
             }
 
+            // A shelf where every item shows a play count is the Top songs
+            // list. The full page has no shelf header, so put the sort
+            // button in the page toolbar (matched by its title).
+            ensureToolbarSortButton();
+
+            if (!Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get()) {
+                return items;
+            }
             Collections.sort(sorted, (a, b) -> Long.compare(playCounts.get(b), playCounts.get(a)));
             return sorted;
         } catch (Exception ex) {
@@ -105,6 +114,89 @@ public class SortTopSongsPatch {
         } catch (Exception ex) {
             Logger.printException(() -> "onShelfHeaderBound failure", ex);
         }
+    }
+
+    /**
+     * Adds the sort toggle button to the full "Top songs" page toolbar.
+     * The toolbar title may be set after the items load, so retry a few
+     * times. Only a toolbar titled "Top songs" gets the button, and the
+     * button is removed again if that toolbar later shows another title.
+     */
+    private static void ensureToolbarSortButton() {
+        try {
+            android.app.Activity activity = Utils.getActivity();
+            if (activity == null) {
+                return;
+            }
+            View decor = activity.getWindow().getDecorView();
+            for (long delay : new long[]{0, 500, 1500}) {
+                decor.postDelayed(() -> {
+                    try {
+                        ViewGroup toolbar = findTopSongsToolbar(decor);
+                        if (toolbar == null || toolbar.findViewWithTag(BUTTON_TAG) != null) {
+                            return;
+                        }
+                        TextView button = makeSortButton(toolbar.getContext());
+                        android.widget.LinearLayout.LayoutParams params =
+                                new android.widget.LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                        params.gravity = android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL;
+                        toolbar.addView(button, params);
+                    } catch (Exception ex) {
+                        Logger.printException(() -> "ensureToolbarSortButton failure", ex);
+                    }
+                }, delay);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "ensureToolbarSortButton failure", ex);
+        }
+    }
+
+    private static ViewGroup findTopSongsToolbar(View view) {
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            if (view.getClass().getName().endsWith("Toolbar")) {
+                try {
+                    Object title = view.getClass().getMethod("getTitle").invoke(view);
+                    if (title != null && "Top songs".contentEquals(title.toString().trim())) {
+                        return group;
+                    }
+                    // Toolbar showing another page: drop a stale button.
+                    View stale = group.findViewWithTag(BUTTON_TAG);
+                    if (stale != null) {
+                        group.removeView(stale);
+                    }
+                } catch (Exception ignored) {
+                    // Not a title-bearing toolbar, keep searching.
+                }
+            }
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ViewGroup found = findTopSongsToolbar(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static TextView makeSortButton(android.content.Context context) {
+        TextView button = new TextView(context);
+        button.setTag(BUTTON_TAG);
+        button.setText("Sort");
+        button.setTextSize(14);
+        int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
+        button.setPadding(pad, pad / 2, pad, pad / 2);
+        button.setOnClickListener(v -> {
+            boolean enabled = !Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.get();
+            Settings.SORT_TOP_SONGS_BY_PLAY_COUNT.save(enabled);
+            Toast.makeText(v.getContext(),
+                    enabled ? "Top songs sort on - reopen the page"
+                            : "Top songs sort off - reopen the page",
+                    Toast.LENGTH_SHORT).show();
+        });
+        return button;
     }
 
     private static Long findPlayCount(Object item) {

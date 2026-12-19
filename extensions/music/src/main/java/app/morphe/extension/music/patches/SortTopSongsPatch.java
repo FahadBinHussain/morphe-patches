@@ -31,8 +31,8 @@ public class SortTopSongsPatch {
     private static final Pattern PLAY_COUNT_PATTERN =
             Pattern.compile("([0-9]+(?:[.,][0-9]+)?)\\s*([KMB])?\\s+plays", Pattern.CASE_INSENSITIVE);
 
-    private static final int MAX_SCAN_DEPTH = 7;
-    private static final int MAX_SCAN_OBJECTS = 4000;
+    private static final int MAX_SCAN_DEPTH = 10;
+    private static final int MAX_SCAN_OBJECTS = 30000;
 
     /**
      * Injection point. Sorts the renderers of the artist "Top songs" shelf
@@ -108,12 +108,82 @@ public class SortTopSongsPatch {
     }
 
     private static Long findPlayCount(Object item) {
-        // Play count text is split across runs ("31M" + " plays"), so search
-        // the joined strings, not each string alone.
-        String joined = String.join(" ", collectStrings(item));
-        Matcher matcher = PLAY_COUNT_PATTERN.matcher(joined);
-        if (matcher.find()) {
-            return parsePlayCount(matcher.group(1), matcher.group(2));
+        // Breadth-first with early exit: the item proto graph is huge
+        // (menu, navigation endpoints, thumbnails) and a depth-first scan
+        // that collects every string first burns its object budget in the
+        // menu subtree before ever reaching the flex columns that hold the
+        // play count text. BFS reaches the shallow text runs first, and
+        // list fields (flex/fixed columns) are queued before other fields.
+        // Play count text may be split across runs ("31M" + " plays"), so
+        // each string is also checked joined with the previous one.
+        java.util.ArrayDeque<Object[]> queue = new java.util.ArrayDeque<>();
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        queue.add(new Object[]{item, 0});
+        String previous = "";
+        while (!queue.isEmpty() && visited.size() <= MAX_SCAN_OBJECTS) {
+            Object[] entry = queue.poll();
+            Object obj = entry[0];
+            int depth = (Integer) entry[1];
+            if (obj == null || depth > MAX_SCAN_DEPTH) {
+                continue;
+            }
+            if (obj instanceof String) {
+                String text = (String) obj;
+                Matcher matcher = PLAY_COUNT_PATTERN.matcher(previous + " " + text);
+                if (matcher.find()) {
+                    return parsePlayCount(matcher.group(1), matcher.group(2));
+                }
+                previous = text;
+                continue;
+            }
+            if (!visited.add(obj)) {
+                continue;
+            }
+            if (obj instanceof Iterable) {
+                for (Object element : (Iterable<?>) obj) {
+                    queue.add(new Object[]{element, depth + 1});
+                }
+                continue;
+            }
+            if (obj instanceof Map) {
+                for (Object value : ((Map<?, ?>) obj).values()) {
+                    queue.add(new Object[]{value, depth + 1});
+                }
+                continue;
+            }
+            Class<?> clazz = obj.getClass();
+            String className = clazz.getName();
+            if (className.startsWith("java.") || className.startsWith("android.")
+                    || className.startsWith("androidx.") || clazz.isArray() || clazz.isEnum()) {
+                continue;
+            }
+            List<Object> listValues = new ArrayList<>();
+            List<Object> otherValues = new ArrayList<>();
+            for (Class<?> current = clazz; current != null && current != Object.class;
+                 current = current.getSuperclass()) {
+                for (Field field : current.getDeclaredFields()) {
+                    if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
+                        continue;
+                    }
+                    try {
+                        field.setAccessible(true);
+                        Object value = field.get(obj);
+                        if (value instanceof Iterable) {
+                            listValues.add(value);
+                        } else if (value != null) {
+                            otherValues.add(value);
+                        }
+                    } catch (Exception ignored) {
+                        // Inaccessible field, skip it.
+                    }
+                }
+            }
+            for (Object value : listValues) {
+                queue.add(new Object[]{value, depth + 1});
+            }
+            for (Object value : otherValues) {
+                queue.add(new Object[]{value, depth + 1});
+            }
         }
         return null;
     }
@@ -139,66 +209,6 @@ public class SortTopSongsPatch {
             return Math.round(value);
         } catch (NumberFormatException ex) {
             return null;
-        }
-    }
-
-    /**
-     * Collects every string reachable from a proto renderer object.
-     * Renderer classes are obfuscated, so fields are walked by reflection
-     * instead of by name. Only app classes are entered; strings, lists and
-     * maps are handled directly.
-     */
-    private static List<String> collectStrings(Object root) {
-        List<String> strings = new ArrayList<>();
-        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        collectStrings(root, 0, visited, strings);
-        return strings;
-    }
-
-    private static void collectStrings(Object obj, int depth, Set<Object> visited, List<String> out) {
-        if (obj == null || depth > MAX_SCAN_DEPTH || visited.size() > MAX_SCAN_OBJECTS) {
-            return;
-        }
-        if (obj instanceof String) {
-            out.add((String) obj);
-            return;
-        }
-        if (!visited.add(obj)) {
-            return;
-        }
-        if (obj instanceof Iterable) {
-            for (Object element : (Iterable<?>) obj) {
-                collectStrings(element, depth + 1, visited, out);
-            }
-            return;
-        }
-        if (obj instanceof Map) {
-            for (Object value : ((Map<?, ?>) obj).values()) {
-                collectStrings(value, depth + 1, visited, out);
-            }
-            return;
-        }
-
-        Class<?> clazz = obj.getClass();
-        String className = clazz.getName();
-        if (className.startsWith("java.") || className.startsWith("android.")
-                || className.startsWith("androidx.") || clazz.isArray() || clazz.isEnum()) {
-            return;
-        }
-
-        for (Class<?> current = clazz; current != null && current != Object.class;
-             current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    collectStrings(field.get(obj), depth + 1, visited, out);
-                } catch (Exception ignored) {
-                    // Inaccessible field, skip it.
-                }
-            }
         }
     }
 }

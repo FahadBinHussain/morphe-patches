@@ -121,11 +121,19 @@ public class SortTopSongsPatch {
      * re-sorts when the page is reopened.
      */
     /**
-     * Injection point. Called at the end of the detail page toolbar presenter
-     * bind (`iuf.hd` in YTM 9.35.54). Places the Sort button at index 0 inside
-     * `menu_layout` (horizontal LinearLayout, left of the search icon).
+     * Injection point. Called at entry of the detail page toolbar presenter
+     * bind (`iuf.hd` in YTM 9.35.54). Posts to run right after `setText()`
+     * completes, then places the Sort button at index 0 inside `menu_layout`
+     * (horizontal LinearLayout, left of the search icon).
      */
     public static void onDetailToolbarBound(View toolbarView, TextView title) {
+        if (toolbarView == null) {
+            return;
+        }
+        toolbarView.post(() -> applyDetailToolbarButton(toolbarView, title));
+    }
+
+    private static void applyDetailToolbarButton(View toolbarView, TextView title) {
         try {
             if (!(toolbarView instanceof ViewGroup)) {
                 return;

@@ -6,6 +6,7 @@
 
 package app.morphe.patches.music.layout.topsongs
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.opcode
@@ -92,17 +93,17 @@ val sortTopSongsPatch = patch(
             ?: detailFields.first { it.type == "Landroid/view/View;" }
         val detailTitleField = detailFields.first { it.type == "Landroid/widget/TextView;" }
 
-        DetailPageToolbarBindFingerprint.method.apply {
-            findInstructionIndicesReversedOrThrow(opcode(Opcode.RETURN_VOID)).forEach { index ->
-                addInstructionsAtControlFlowLabel(
-                    index,
-                    """
-                        iget-object v0, p0, ${detailToolbarField.definingClass}->${detailToolbarField.name}:${detailToolbarField.type}
-                        iget-object v1, p0, ${detailTitleField.definingClass}->${detailTitleField.name}:${detailTitleField.type}
-                        invoke-static { v0, v1 }, $EXTENSION_CLASS->onDetailToolbarBound(Landroid/view/View;Landroid/widget/TextView;)V
-                    """
-                )
-            }
-        }
+        // Hook at index 0 (not RETURN_VOID): D8/R8 overwrites p0 with this.f
+        // (MenuItem) before return-void in iuf.hd, which triggers VerifyError.
+        // The extension posts to the view looper so title.getText() is read
+        // after setText() completes.
+        DetailPageToolbarBindFingerprint.method.addInstructions(
+            0,
+            """
+                iget-object v0, p0, ${detailToolbarField.definingClass}->${detailToolbarField.name}:${detailToolbarField.type}
+                iget-object v1, p0, ${detailTitleField.definingClass}->${detailTitleField.name}:${detailTitleField.type}
+                invoke-static { v0, v1 }, $EXTENSION_CLASS->onDetailToolbarBound(Landroid/view/View;Landroid/widget/TextView;)V
+            """
+        )
     }
 }

@@ -1,3 +1,9 @@
+## [2.8.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.3...v2.8.0) (2026-12-19)
+
+### ✨ New Features
+
+* **YouTube Music:** sort button in full top songs page toolbar ([110df18](https://github.com/FahadBinHussain/morphe-patches/commit/110df185977293a33c530fdc35375c2231823aa8))
+
 ## [2.7.3](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.2...v2.7.3) (2026-12-19)
 
 ### 🐛 Bug Fixes

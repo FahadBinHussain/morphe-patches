@@ -18,7 +18,10 @@ import app.morphe.patches.music.misc.settings.settingsPatch
 import app.morphe.patches.music.shared.Constants.COMPATIBILITY_YOUTUBE_MUSIC
 import app.morphe.patches.shared.misc.settings.preference.SwitchPreference
 import com.android.tools.smali.dexlib2.Opcode
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
 private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/SortTopSongsPatch;"
 
@@ -49,6 +52,30 @@ val sortTopSongsPatch = patch(
                     """
                         invoke-static { v$listRegister, p0 }, $EXTENSION_CLASS->sortTopSongs(Ljava/util/List;Ljava/lang/Object;)Ljava/util/List;
                         move-result-object v$listRegister
+                    """
+                )
+            }
+        }
+
+        // Add a sort button to the "Top songs" shelf header. The header
+        // buttons container is cleared on every bind, so the button is
+        // re-added at the end of the bind method.
+        val headerFields = ShelfHeaderConstructorFingerprint.method.instructions
+            .filter { it.opcode == Opcode.IPUT_OBJECT }
+            .map { (it as ReferenceInstruction).reference as FieldReference }
+            .distinctBy { it.name }
+        val linearLayouts = headerFields.filter { it.type == "Landroid/widget/LinearLayout;" }
+        val iconLinksField = linearLayouts[1]
+        val titleField = headerFields.first { it.type == "Landroid/widget/TextView;" }
+
+        ShelfHeaderBindFingerprint.method.apply {
+            findInstructionIndicesReversedOrThrow(opcode(Opcode.RETURN_VOID)).forEach { index ->
+                addInstructionsAtControlFlowLabel(
+                    index,
+                    """
+                        iget-object v0, p0, ${iconLinksField.definingClass}->${iconLinksField.name}:${iconLinksField.type}
+                        iget-object v1, p0, ${titleField.definingClass}->${titleField.name}:${titleField.type}
+                        invoke-static { v0, v1 }, $EXTENSION_CLASS->onShelfHeaderBound(Landroid/view/ViewGroup;Landroid/widget/TextView;)V
                     """
                 )
             }

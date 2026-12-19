@@ -8,6 +8,7 @@ package app.morphe.patches.music.layout.recap
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
+import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.addInstructionsAtControlFlowLabel
 import app.morphe.patcher.util.findInstructionIndicesReversedOrThrow
@@ -52,7 +53,7 @@ val downloadRecapVideoPatch = patch(
                     "invoke-static { p0 }, $EXTENSION_CLASS->onRecapFragment(Ljava/lang/Object;)V"
                 )
             }
-            findInstructionIndicesReversedOrThrow(Opcode.RETURN).forEach { index ->
+            findInstructionIndicesReversedOrThrow(opcode(Opcode.RETURN)).forEach { index ->
                 val register = getInstruction<OneRegisterInstruction>(index).registerA
                 addInstructionsAtControlFlowLabel(
                     index,

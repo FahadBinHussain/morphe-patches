@@ -1,3 +1,9 @@
+## [2.7.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.7.0...v2.7.1) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* sign releases with own key and set bundle name and icon ([31c15a0](https://github.com/FahadBinHussain/morphe-patches/commit/31c15a0c0920ac25e772f38e5bd67cf46d7b13d9))
+
 ## [2.7.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.6.0...v2.7.0) (2026-12-19)
 
 ### ✨ New Features

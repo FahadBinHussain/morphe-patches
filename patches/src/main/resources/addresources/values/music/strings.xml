@@ -461,6 +461,8 @@ Pausing crossfade to watch a music video can leave some videos black. Pausing cr
     <!-- layout.orientation.forcePortraitOrientationPatch -->
     <string name="morphe_music_sort_top_songs_by_play_count_title">Sort top songs by play count</string>
     <string name="morphe_music_sort_top_songs_by_play_count_summary">Sorts the artist page Top songs shelf by play count, highest first</string>
+    <string name="morphe_music_download_recap_video_title">Download recap as video</string>
+    <string name="morphe_music_download_recap_video_summary">Shows a floating Recap video button on the Recap page to save the cards as an MP4 in Movies/YTRecap</string>
     <string name="morphe_music_force_portrait_orientation_title">Force portrait orientation</string>
     <string name="morphe_music_force_portrait_orientation_summary">Keeps the app in portrait orientation when the device is rotated</string>
 

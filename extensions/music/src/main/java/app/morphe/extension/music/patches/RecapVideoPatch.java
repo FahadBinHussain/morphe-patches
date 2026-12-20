@@ -24,9 +24,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
@@ -59,12 +61,15 @@ import app.morphe.extension.shared.Utils;
  *
  * Recap has no native activity or video export: it is a detail fragment
  * whose cards are server-driven, and the built-in download/share actions
- * only save a single card image. So this records the screen instead: a
- * floating button on the recap page starts frame capture (PixelCopy of
- * the window every {@link #CAPTURE_INTERVAL_MS} ms, identical frames
- * dropped by hash) while the user swipes through the cards, and tapping
- * it again stitches the captured frames into an H.264 MP4
- * ({@link #FRAME_DURATION_US} per frame) saved to Movies/YTRecap.
+ * only save a single card image. So this captures the cards instead:
+ * one tap on the floating button scrolls back to the first card, then
+ * auto-advances through every card (programmatic scroll, falling back
+ * to synthesized swipe gestures), capturing each distinct frame with
+ * PixelCopy and dropping identical frames by hash. When advancing no
+ * longer changes the screen it stitches the frames into an H.264 MP4
+ * ({@link #FRAME_DURATION_US} per frame) saved to Movies/YTRecap, with
+ * no swiping or watching needed. Only if auto-advance cannot move at
+ * all does it switch to a clearly labelled manual swipe mode.
  */
 @SuppressWarnings("unused")
 public class RecapVideoPatch {
@@ -82,7 +87,15 @@ public class RecapVideoPatch {
     private static WeakReference<TextView> buttonRef = new WeakReference<>(null);
 
     private static boolean recording;
+    private static boolean autoMode;
     private static boolean saving;
+    private static int advanceMethod;
+    private static int noChangeRounds;
+    private static long recordingStartedAt;
+
+    private interface FrameCallback {
+        void onFrame(boolean changed, boolean ok);
+    }
     private static boolean captureInFlight;
     private static final List<File> frames = new ArrayList<>();
     private static long lastFrameHash;
@@ -248,10 +261,12 @@ public class RecapVideoPatch {
         }
         if (saving) {
             button.setText("Saving recap video...");
+        } else if (recording && autoMode) {
+            button.setText("Auto recap... " + frames.size() + " cards (tap to stop)");
         } else if (recording) {
-            button.setText("Stop recap (" + frames.size() + " cards)");
+            button.setText("MANUAL mode: swipe, then Stop (" + frames.size() + ")");
         } else {
-            button.setText("Recap video");
+            button.setText("Recap video (auto)");
         }
     }
 
@@ -282,30 +297,344 @@ public class RecapVideoPatch {
             }
             lastFrameHash = 0;
             recording = true;
+            autoMode = true;
+            advanceMethod = 0;
+            noChangeRounds = 0;
+            recordingStartedAt = SystemClock.elapsedRealtime();
             updateButtonText();
-            toast("Recording recap - swipe through the cards, then tap Stop recap");
-            MAIN.post(RecapVideoPatch::captureLoop);
+            toast("Auto recap: capturing every card by itself - no need to swipe or watch");
+            resetToStart(() -> captureFrame((changed, ok) -> {
+                if (!recording || !autoMode) {
+                    return;
+                }
+                if (!ok) {
+                    finishAuto();
+                    return;
+                }
+                advanceAndContinue();
+            }));
         } catch (Exception ex) {
             Logger.printException(() -> "toggleRecording failure", ex);
             toast("Recap video failed: " + ex.getMessage());
         }
     }
 
-    private static void captureLoop() {
+    // region Auto-advance
+
+    private static final long AUTO_SETTLE_MS = 900;
+    private static final long AUTO_TIMEOUT_MS = 120_000;
+    private static final long MANUAL_TIMEOUT_MS = 60_000;
+    private static final int ADVANCE_METHODS = 4;
+
+    /**
+     * Scrolls back to the first card so a capture started mid-recap
+     * still gets every card. Best effort: whichever scrollable exists
+     * is reset, then the first frame is captured after settling.
+     */
+    private static void resetToStart(Runnable done) {
+        try {
+            Activity activity = activityRef.get();
+            View decor = activity == null || activity.getWindow() == null
+                    ? null : activity.getWindow().getDecorView();
+            if (decor instanceof ViewGroup) {
+                View vertical = findScrollable((ViewGroup) decor, true, false);
+                if (vertical != null) {
+                    if (!callIntMethod(vertical, "scrollToPosition", 0)) {
+                        vertical.scrollTo(0, 0);
+                    }
+                }
+                View horizontal = findScrollable((ViewGroup) decor, false, false);
+                if (horizontal != null && horizontal != vertical) {
+                    if (!callIntMethod(horizontal, "setCurrentItem", 0)) {
+                        horizontal.scrollTo(0, 0);
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "resetToStart failure", ex);
+        }
+        MAIN.postDelayed(done, AUTO_SETTLE_MS);
+    }
+
+    private static void advanceAndContinue() {
+        if (!recording || !autoMode) {
+            return;
+        }
+        if (frames.size() >= MAX_FRAMES
+                || SystemClock.elapsedRealtime() - recordingStartedAt > AUTO_TIMEOUT_MS) {
+            finishAuto();
+            return;
+        }
+        if (advanceMethod >= ADVANCE_METHODS) {
+            if (++noChangeRounds >= 2) {
+                finishAuto();
+                return;
+            }
+            advanceMethod = 0;
+        }
+        int method = advanceMethod++;
+        advance(method, moved -> {
+            if (!recording || !autoMode) {
+                return;
+            }
+            if (!moved) {
+                advanceAndContinue();
+                return;
+            }
+            MAIN.postDelayed(() -> captureFrame((changed, ok) -> {
+                if (!recording || !autoMode) {
+                    return;
+                }
+                if (!ok) {
+                    finishAuto();
+                    return;
+                }
+                if (changed) {
+                    // This method works; keep using it for the next card.
+                    advanceMethod = method;
+                    noChangeRounds = 0;
+                }
+                advanceAndContinue();
+            }), AUTO_SETTLE_MS);
+        });
+    }
+
+    private interface AdvanceCallback {
+        void onAdvance(boolean moved);
+    }
+
+    /**
+     * Tries one way of moving to the next card: 0 = vertical scroll,
+     * 1 = horizontal scroll / pager, 2 = swipe-up gesture,
+     * 3 = swipe-left gesture. Reports whether the attempt was made;
+     * whether it actually changed the card is judged by frame hash.
+     */
+    private static void advance(int method, AdvanceCallback callback) {
+        try {
+            Activity activity = activityRef.get();
+            View decor = activity == null || activity.getWindow() == null
+                    ? null : activity.getWindow().getDecorView();
+            if (!(decor instanceof ViewGroup)) {
+                callback.onAdvance(false);
+                return;
+            }
+            ViewGroup root = (ViewGroup) decor;
+            switch (method) {
+                case 0: {
+                    View target = findScrollable(root, true, true);
+                    if (target == null) {
+                        callback.onAdvance(false);
+                        return;
+                    }
+                    int dy = (int) (target.getHeight() * 0.85f);
+                    if (!callTwoIntMethod(target, "smoothScrollBy", 0, dy)) {
+                        target.scrollBy(0, dy);
+                    }
+                    callback.onAdvance(true);
+                    return;
+                }
+                case 1: {
+                    View target = findScrollable(root, false, true);
+                    if (target == null) {
+                        callback.onAdvance(false);
+                        return;
+                    }
+                    Integer current = callIntGetter(target, "getCurrentItem");
+                    if (current != null && callIntMethod(target, "setCurrentItem", current + 1)) {
+                        callback.onAdvance(true);
+                        return;
+                    }
+                    int dx = (int) (target.getWidth() * 0.85f);
+                    if (!callTwoIntMethod(target, "smoothScrollBy", dx, 0)) {
+                        target.scrollBy(dx, 0);
+                    }
+                    callback.onAdvance(true);
+                    return;
+                }
+                case 2:
+                    swipe(root, 0.5f, 0.78f, 0.5f, 0.22f, callback);
+                    return;
+                default:
+                    swipe(root, 0.85f, 0.5f, 0.15f, 0.5f, callback);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "advance failure", ex);
+            callback.onAdvance(false);
+        }
+    }
+
+    private static void swipe(ViewGroup root, float fromX, float fromY,
+                              float toX, float toY, AdvanceCallback callback) {
+        int width = root.getWidth();
+        int height = root.getHeight();
+        if (width <= 0 || height <= 0) {
+            callback.onAdvance(false);
+            return;
+        }
+        long downTime = SystemClock.uptimeMillis();
+        int steps = 16;
+        for (int i = 0; i <= steps; i++) {
+            final int step = i;
+            MAIN.postDelayed(() -> {
+                float fraction = step / (float) steps;
+                float x = (fromX + (toX - fromX) * fraction) * width;
+                float y = (fromY + (toY - fromY) * fraction) * height;
+                int action = step == 0 ? MotionEvent.ACTION_DOWN
+                        : step == steps ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                MotionEvent event = MotionEvent.obtain(downTime,
+                        SystemClock.uptimeMillis(), action, x, y, 0);
+                try {
+                    root.dispatchTouchEvent(event);
+                } finally {
+                    event.recycle();
+                }
+                if (step == steps) {
+                    callback.onAdvance(true);
+                }
+            }, step * 20L);
+        }
+    }
+
+    /**
+     * Largest visible scrollable covering most of the screen. With
+     * {@code forwardOnly} it must still be able to scroll forward, so
+     * reaching the last card reports no target instead of scrolling
+     * in place forever.
+     */
+    private static View findScrollable(ViewGroup root, boolean vertical, boolean forwardOnly) {
+        View best = null;
+        long bestArea = 0;
+        List<View> queue = new ArrayList<>();
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            View view = queue.remove(queue.size() - 1);
+            if (view.getVisibility() != View.VISIBLE || BUTTON_TAG.equals(view.getTag())) {
+                continue;
+            }
+            if (view != root
+                    && view.getWidth() > root.getWidth() * 0.5f
+                    && view.getHeight() > root.getHeight() * 0.35f) {
+                boolean canScroll = vertical
+                        ? view.canScrollVertically(1)
+                                || (!forwardOnly && view.canScrollVertically(-1))
+                        : view.canScrollHorizontally(1)
+                                || (!forwardOnly && view.canScrollHorizontally(-1))
+                                || view.getClass().getName().contains("ViewPager");
+                long area = (long) view.getWidth() * view.getHeight();
+                if (canScroll && area > bestArea) {
+                    best = view;
+                    bestArea = area;
+                }
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.add(group.getChildAt(i));
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean callIntMethod(Object target, String name, int value) {
+        try {
+            Method method = findMethod(target.getClass(), name, int.class);
+            if (method == null) {
+                return false;
+            }
+            method.setAccessible(true);
+            method.invoke(target, value);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static boolean callTwoIntMethod(Object target, String name, int a, int b) {
+        try {
+            Method method = findMethod(target.getClass(), name, int.class, int.class);
+            if (method == null) {
+                return false;
+            }
+            method.setAccessible(true);
+            method.invoke(target, a, b);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static Integer callIntGetter(Object target, String name) {
+        try {
+            Method method = findMethod(target.getClass(), name);
+            if (method == null || method.getReturnType() != int.class) {
+                return null;
+            }
+            method.setAccessible(true);
+            return (Integer) method.invoke(target);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static Method findMethod(Class<?> type, String name, Class<?>... params) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+                return current.getDeclaredMethod(name, params);
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Auto-advance could not change the screen any more: either every
+     * card is captured, or (only one frame) auto-scroll does not work
+     * on this page at all, which switches to the labelled manual mode
+     * instead of silently saving a one-frame video.
+     */
+    private static void finishAuto() {
         if (!recording) {
             return;
         }
-        captureOnce();
+        if (frames.size() <= 1) {
+            autoMode = false;
+            recordingStartedAt = SystemClock.elapsedRealtime();
+            updateButtonText();
+            toast("Auto recap FAILED to scroll this page - MANUAL mode: "
+                    + "swipe through the cards yourself, then tap Stop");
+            MAIN.post(RecapVideoPatch::captureLoop);
+            MAIN.postDelayed(() -> {
+                if (recording && !autoMode) {
+                    toast("Manual recap timed out, saving what was captured");
+                    stopAndSave();
+                }
+            }, MANUAL_TIMEOUT_MS);
+            return;
+        }
+        toast("Auto recap done: " + frames.size() + " cards captured, saving video");
+        stopAndSave();
+    }
+
+    // endregion
+
+    private static void captureLoop() {
+        if (!recording || autoMode) {
+            return;
+        }
+        captureFrame((changed, ok) -> { });
         MAIN.postDelayed(RecapVideoPatch::captureLoop, CAPTURE_INTERVAL_MS);
     }
 
-    private static void captureOnce() {
+    private static void captureFrame(FrameCallback callback) {
         if (captureInFlight) {
+            callback.onFrame(false, false);
             return;
         }
         Activity activity = activityRef.get();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
                 || activity.getWindow() == null) {
+            callback.onFrame(false, false);
             return;
         }
         Window window = activity.getWindow();
@@ -313,6 +642,7 @@ public class RecapVideoPatch {
         int width = decor.getWidth();
         int height = decor.getHeight();
         if (width <= 0 || height <= 0) {
+            callback.onFrame(false, false);
             return;
         }
         captureInFlight = true;
@@ -332,15 +662,11 @@ public class RecapVideoPatch {
                     captureInFlight = false;
                     if (result != PixelCopy.SUCCESS) {
                         bitmap.recycle();
-                        if (recording) {
-                            recording = false;
-                            updateButtonText();
-                            toast("Recap capture failed: PixelCopy error " + result
-                                    + " - tap Recap video to retry, captured cards are kept");
-                        }
+                        toast("Recap capture failed: PixelCopy error " + result);
+                        callback.onFrame(false, false);
                         return;
                     }
-                    new Thread(() -> storeFrame(activity, bitmap), "recap-frame").start();
+                    new Thread(() -> storeFrame(activity, bitmap, callback), "recap-frame").start();
                 }, MAIN);
             } catch (Exception ex) {
                 if (button != null) {
@@ -348,13 +674,14 @@ public class RecapVideoPatch {
                 }
                 captureInFlight = false;
                 bitmap.recycle();
-                Logger.printException(() -> "captureOnce failure", ex);
+                Logger.printException(() -> "captureFrame failure", ex);
                 toast("Recap capture failed: " + ex.getMessage());
+                callback.onFrame(false, false);
             }
         }, 40);
     }
 
-    private static void storeFrame(Activity activity, Bitmap full) {
+    private static void storeFrame(Activity activity, Bitmap full, FrameCallback callback) {
         try {
             int width = full.getWidth();
             int height = full.getHeight();
@@ -378,6 +705,7 @@ public class RecapVideoPatch {
                     scaled.recycle();
                 }
                 full.recycle();
+                MAIN.post(() -> callback.onFrame(false, true));
                 return;
             }
             lastFrameHash = hash;
@@ -400,8 +728,11 @@ public class RecapVideoPatch {
                 frames.add(file);
                 count = frames.size();
             }
-            MAIN.post(RecapVideoPatch::updateButtonText);
-            if (count >= MAX_FRAMES && recording) {
+            MAIN.post(() -> {
+                updateButtonText();
+                callback.onFrame(true, true);
+            });
+            if (count >= MAX_FRAMES && recording && !autoMode) {
                 MAIN.post(() -> {
                     toast("Recap video: " + MAX_FRAMES + " card limit reached, saving");
                     stopAndSave();
@@ -409,19 +740,23 @@ public class RecapVideoPatch {
             }
         } catch (Exception ex) {
             Logger.printException(() -> "storeFrame failure", ex);
-            MAIN.post(() -> toast("Recap frame failed: " + ex.getMessage()));
+            MAIN.post(() -> {
+                toast("Recap frame failed: " + ex.getMessage());
+                callback.onFrame(false, false);
+            });
         }
     }
 
     private static void stopAndSave() {
         recording = false;
+        autoMode = false;
         List<File> toEncode;
         synchronized (frames) {
             toEncode = new ArrayList<>(frames);
         }
         if (toEncode.isEmpty()) {
             updateButtonText();
-            toast("Recap video: no cards captured - tap Recap video and swipe through the cards");
+            toast("Recap video: no cards captured - tap Recap video (auto) to retry");
             return;
         }
         Activity activity = resolveActivity();

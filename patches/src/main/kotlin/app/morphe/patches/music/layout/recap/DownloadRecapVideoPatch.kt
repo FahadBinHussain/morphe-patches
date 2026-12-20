@@ -25,9 +25,9 @@ private const val EXTENSION_CLASS = "Lapp/morphe/extension/music/patches/RecapVi
 
 val downloadRecapVideoPatch = patch(
     name = "Download recap as video",
-    description = "Adds a floating \"Recap video\" button on the listening review (Recap) page. " +
-        "Tap it, swipe through the recap cards, then tap again to save the captured cards " +
-        "as an MP4 video in Movies/YTRecap."
+    description = "Adds a floating \"Recap video (auto)\" button on the listening review (Recap) page. " +
+        "One tap auto-scrolls through every recap card by itself and saves them " +
+        "as an MP4 video in Movies/YTRecap - no swiping or watching needed."
 ) {
     dependsOn(
         sharedExtensionPatch,

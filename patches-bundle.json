@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-19T18:21:28",
-  "description": "## [2.9.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.5...v2.9.0) (2026-12-19)\n\n### ✨ New Features\n\n* **YouTube Music:** download recap as video ([afd6a88](https://github.com/FahadBinHussain/morphe-patches/commit/afd6a88e7215f18f65a1768e7af867c1df23e898))\n\n### 🐛 Bug Fixes\n\n* **YouTube Music:** capture recap fragment at entry to avoid p0 VerifyError ([1d415b4](https://github.com/FahadBinHussain/morphe-patches/commit/1d415b48c2cedc4d02e330ae1c9be40fc1d2c69f))\n* **YouTube Music:** wrap recap return opcode in instruction filter ([d8ed333](https://github.com/FahadBinHussain/morphe-patches/commit/d8ed333d922de5118e96f04efb503aa26c7d32cc))",
-  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.9.0/patches-2.9.0.mpp",
+  "created_at": "2026-12-20T02:59:39",
+  "description": "## [2.10.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.9.0...v2.10.0) (2026-12-20)\n\n### ✨ New Features\n\n* **YouTube Music:** auto-scroll recap cards into video, no swiping needed ([730332d](https://github.com/FahadBinHussain/morphe-patches/commit/730332dc70307dbb5eee21ca459b5cdc3d9cee2a))",
+  "download_url": "https://github.com/FahadBinHussain/morphe-patches/releases/download/v2.10.0/patches-2.10.0.mpp",
   "signature_download_url": "",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "public_key": "2KXfmC8E7lGbtrQfWRVC5W2zxuk/IxqvkAUp3KATZns="
 }

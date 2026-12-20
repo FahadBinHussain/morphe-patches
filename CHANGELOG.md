@@ -1,3 +1,9 @@
+## [2.10.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.9.0...v2.10.0) (2026-12-20)
+
+### ✨ New Features
+
+* **YouTube Music:** auto-scroll recap cards into video, no swiping needed ([730332d](https://github.com/FahadBinHussain/morphe-patches/commit/730332dc70307dbb5eee21ca459b5cdc3d9cee2a))
+
 ## [2.9.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.8.5...v2.9.0) (2026-12-19)
 
 ### ✨ New Features

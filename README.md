@@ -35,7 +35,7 @@ All modifications made by Morphe, along with their dates, can be found in the Gi
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
-> **[v2.9.0](https://github.com/FahadBinHussain/morphe-patches/releases/tag/v2.9.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;313 patches total
+> **[v2.10.0](https://github.com/FahadBinHussain/morphe-patches/releases/tag/v2.10.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;313 patches total
 <details>
 <summary>📦 YouTube Music&nbsp;&nbsp;•&nbsp;&nbsp;73 patches</summary>
 <br>
@@ -67,7 +67,7 @@ All modifications made by Morphe, along with their dates, can be found in the Gi
 | [Disable dislike redirection](#disable-dislike-redirection) | Adds an option to prevent skipping to the next track when the dislike button is pressed. |  |
 | [Disable swipe to change track](#disable-swipe-to-change-track) | Adds options to disable changing the track by swiping left or right on the player or the miniplayer. |  |
 | [Discord Rich Presence](#discord-rich-presence) | Adds an option to show the playing song or video on your Discord profile. |  |
-| [Download recap as video](#download-recap-as-video) | Adds a floating "Recap video" button on the listening review (Recap) page. Tap it, swipe through the recap cards, then tap again to save the captured cards as an MP4 video in Movies/YTRecap. |  |
+| [Download recap as video](#download-recap-as-video) | Adds a floating "Recap video (auto)" button on the listening review (Recap) page. One tap auto-scrolls through every recap card by itself and saves them as an MP4 video in Movies/YTRecap - no swiping or watching needed. |  |
 | [Downloads](#downloads) | Adds support to download songs, albums, and playlists using the in-app download button, either inside YouTube Music or with an external downloader app, and exports songs and videos saved by the app to the device. |  |
 | [Enable audio/video switch](#enable-audio-video-switch) | Adds an option to switch between the song and the music video of a track without YouTube Music Premium, and for tracks the app has no other version for. |  |
 | [Enable debugging](#enable-debugging) | Adds options for debugging and exporting Morphe logs to the clipboard. |  |

@@ -1,3 +1,9 @@
+## [2.10.1](https://github.com/FahadBinHussain/morphe-patches/compare/v2.10.0...v2.10.1) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **YouTube Music:** recap fingerprint superclass check ([b63bee3](https://github.com/FahadBinHussain/morphe-patches/commit/b63bee35c48b293fa225fcfb7daaba3b8b36d237))
+
 ## [2.10.0](https://github.com/FahadBinHussain/morphe-patches/compare/v2.9.0...v2.10.0) (2026-12-20)
 
 ### ✨ New Features
